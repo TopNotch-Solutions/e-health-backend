@@ -139,7 +139,7 @@ function hospitalOutpatientConsultations(visit) {
     .map((c) => {
       const actions = parseActionsTaken(c.actions_taken);
       if (!actions?.hospital_outpatient_disposition) return null;
-      return pick(c, ['diagnosis', 'notes', 'actions_taken', 'created_at']);
+      return pick(c, ['diagnosis', 'notes', 'actions_taken', 'dental_exam', 'created_at']);
     })
     .filter(Boolean);
 }
@@ -237,7 +237,7 @@ function screeningAssessmentClinical(assessment) {
 
 function consultationsClinical(visit) {
   const rows = (visit.consultations || []).map((c) =>
-    pick(c, ['diagnosis', 'notes', 'actions_taken', 'created_at'])
+    pick(c, ['diagnosis', 'notes', 'actions_taken', 'dental_exam', 'created_at'])
   ).filter(Boolean);
   return rows.length ? { consultations: rows } : null;
 }

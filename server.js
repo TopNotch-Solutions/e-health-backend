@@ -21,7 +21,14 @@ app.set('io', io);
 // Middleware
 app.use(helmet());
 app.use(compression());
-const defaultDevOrigins = ['http://localhost:3000', 'http://localhost:5173', 'https://health.kopanovertex.com'];
+const defaultDevOrigins = [
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'http://localhost:8081',
+  'http://localhost:8082',
+  'http://localhost:19006',
+  'https://health.kopanovertex.com',
+];
 const configuredOrigins = (process.env.CORS_ORIGIN || '')
   .split(',')
   .map((o) => o.trim())
@@ -61,6 +68,7 @@ app.use('/api', limiter);
 
 // Routes
 app.use('/api/v1/auth', require('./routes/auth.routes'));
+app.use('/api/v1/self-registration', require('./routes/selfRegistration.routes'));
 app.use('/api/v1/patients', require('./routes/patient.routes'));
 app.use('/api/v1/front-office', require('./routes/frontOffice.routes'));
 app.use('/api/v1/queue', require('./routes/queue.routes'));
