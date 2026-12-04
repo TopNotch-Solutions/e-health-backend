@@ -1,0 +1,35 @@
+{
+  "stage": "pharmacy",
+  "patient": "Petrus Hw199902",
+  "patient_number": "PAT-DEMO-199902",
+  "visit_id": "e25980cb-ced4-4631-b49f-d33b1d6c34e5",
+  "consultation_id": "c526a134-c753-4247-858a-65db3cbf4bde",
+  "order_id": "a905f1fc-8462-4bf7-bf34-49164bd6ad15",
+  "barcode": "BR-988DFD93C6",
+  "queue_entry_id": "ebf33aa6-6ee7-47d3-afae-bdbf8f527e7d",
+  "results": [
+    {
+      "id": "f8d09ab4-7567-4636-9987-e716d10d6c2e",
+      "blood_order_id": "a905f1fc-8462-4bf7-bf34-49164bd6ad15",
+      "blood_sample_id": "d3856475-54a5-49f8-8fde-d16f61a962ea",
+      "test_id": "fbc",
+      "test_name": "Full Blood Count (FBC / CBC)",
+      "value": "13.8",
+      "unit": "g/dL",
+      "flag": "normal",
+      "reference_range": "12–16",
+      "notes": "Hb normal. Correlate clinically.",
+      "entered_by": "134abc37-0a75-4e4c-8133-d8f67d4e39af",
+      "confirmed_at": "2026-12-04T20:30:02.000Z",
+      "created_at": "2026-12-04T20:30:02.000Z",
+      "enteredBy": {
+        "id": "134abc37-0a75-4e4c-8133-d8f67d4e39af",
+        "first_name": "Demo",
+        "last_name": "Blood Room"
+      }
+    }
+  ],
+  "pharmacy_entry": "de05153a-7342-4bbd-9a61-70e618133e89",
+  "skippedPharmacy": false,
+  "prescription_id": "df62a96f-fa17-437c-8381-2420a761640b"
+}

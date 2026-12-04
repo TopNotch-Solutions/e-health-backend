@@ -1,0 +1,50 @@
+﻿[
+  {
+    "email": "shangelao@gmail.com",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJmMGI1MTFmZC1iMzI3LTRmNzItYjJmMS1mNGYwODY4MzQwNDkiLCJyb2xlIjoibWFzdGVyX2RvY3RvciIsImZhY2lsaXR5SWQiOiIzNzE0NzBlYi1iZmI1LTQxMWYtYWNhMi00YThhYWY2YzNhYjAiLCJpYXQiOjE3OTY0MTU3MzgsImV4cCI6MTc5NjQyMjkzOH0.DtMnieW7nCIpSIZnVOz9YhOL07kwI74zSNuptcXA7TI",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJmMGI1MTFmZC1iMzI3LTRmNzItYjJmMS1mNGYwODY4MzQwNDkiLCJpYXQiOjE3OTY0MTU3MzgsImV4cCI6MTc5NzAyMDUzOH0.8BiyjG3rUjlEXaxugkEt04HwkD3Hr6qxOXOrBu7WO9M",
+    "user": {
+      "id": "f0b511fd-b327-4f72-b2f1-f4f086834049",
+      "first_name": "shangelao",
+      "last_name": "Wilhelm",
+      "email": "shangelao@gmail.com",
+      "role": "master_doctor",
+      "role_display": "Master Doctor",
+      "facility_id": "371470eb-bfb5-411f-aca2-4a8aaf6c3ab0",
+      "facility_name": "Okuryangava Clinic",
+      "facility_type": "clinic"
+    }
+  },
+  {
+    "email": "blood_room.371470eb@demo.ehealth.gov",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiIxMzRhYmMzNy0wYTc1LTRlNGMtODEzMy1kOGY2N2Q0ZTM5YWYiLCJyb2xlIjoiYmxvb2Rfcm9vbSIsImZhY2lsaXR5SWQiOiIzNzE0NzBlYi1iZmI1LTQxMWYtYWNhMi00YThhYWY2YzNhYjAiLCJpYXQiOjE3OTY0MTU3MzgsImV4cCI6MTc5NjQyMjkzOH0.iQXnCsVunFlO5BVlim6SCxnK0z7FTaYZeL26Y7mmlzE",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiIxMzRhYmMzNy0wYTc1LTRlNGMtODEzMy1kOGY2N2Q0ZTM5YWYiLCJpYXQiOjE3OTY0MTU3MzgsImV4cCI6MTc5NzAyMDUzOH0.6KKRy6hxK0UyxVbV0c8lnOq4zl1rr8DJt92gQ9EAPWc",
+    "user": {
+      "id": "134abc37-0a75-4e4c-8133-d8f67d4e39af",
+      "first_name": "Demo",
+      "last_name": "Blood Room",
+      "email": "blood_room.371470eb@demo.ehealth.gov",
+      "role": "blood_room",
+      "role_display": "Blood Room",
+      "facility_id": "371470eb-bfb5-411f-aca2-4a8aaf6c3ab0",
+      "facility_name": "Okuryangava Clinic",
+      "facility_type": "clinic"
+    }
+  },
+  {
+    "email": "haidula@gmail.com",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJmMzMyNmFlZS05OWFmLTQxYTEtOGNkNC1lNmUwODc4YmY0YWUiLCJyb2xlIjoicGhhcm1hY2lzdCIsImZhY2lsaXR5SWQiOiIzNzE0NzBlYi1iZmI1LTQxMWYtYWNhMi00YThhYWY2YzNhYjAiLCJpYXQiOjE3OTY0MTU3MzgsImV4cCI6MTc5NjQyMjkzOH0.R4HqC-t_Lge9pEqPu3_YkNEGW9ZhxuQeU5J5EfcTeO4",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJmMzMyNmFlZS05OWFmLTQxYTEtOGNkNC1lNmUwODc4YmY0YWUiLCJpYXQiOjE3OTY0MTU3MzgsImV4cCI6MTc5NzAyMDUzOH0.sP-d4bASp1MHim4sQ1L2Fl3aqsvHrtEAZKM1b47sYic",
+    "user": {
+      "id": "f3326aee-99af-41a1-8cd4-e6e0878bf4ae",
+      "first_name": "Haidula",
+      "last_name": "Haidula",
+      "email": "haidula@gmail.com",
+      "role": "pharmacist",
+      "role_display": "Pharmacist",
+      "facility_id": "371470eb-bfb5-411f-aca2-4a8aaf6c3ab0",
+      "facility_name": "Okuryangava Clinic",
+      "facility_type": "clinic"
+    }
+  }
+]

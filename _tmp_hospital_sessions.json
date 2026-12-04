@@ -1,0 +1,82 @@
+{
+  "front_office": {
+    "email": "iyaloo@gmail.com",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJlZTI3Zjg3Ni02NTlhLTQyM2QtOGI1ZC00ZmE4YzFiZDhkZmQiLCJyb2xlIjoiZnJvbnRfb2ZmaWNlIiwiZmFjaWxpdHlJZCI6IjM3MTQ3MGViLWJmYjUtNDExZi1hY2EyLTRhOGFhZjZjM2FiMCIsImlhdCI6MTc5NjQxODI4NSwiZXhwIjoxNzk2NDI1NDg1fQ.AEsEgU8uq8o-EprLvlCGQXZ6BrNWvJUuXVWTaH5PR-s",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJlZTI3Zjg3Ni02NTlhLTQyM2QtOGI1ZC00ZmE4YzFiZDhkZmQiLCJpYXQiOjE3OTY0MTgyODUsImV4cCI6MTc5NzAyMzA4NX0.3r9kWgExROfu-ei8nECFCNu-zXoXMMnc7VYrTfD81Vk",
+    "user": {
+      "id": "ee27f876-659a-423d-8b5d-4fa8c1bd8dfd",
+      "first_name": "Iyaloo",
+      "last_name": "Wilhelm",
+      "email": "iyaloo@gmail.com",
+      "role": "front_office",
+      "role_display": "Front Office / Reception",
+      "facility_id": "371470eb-bfb5-411f-aca2-4a8aaf6c3ab0",
+      "facility_name": "Okuryangava Clinic",
+      "facility_type": "clinic"
+    }
+  },
+  "hospital_emergency_nurse": {
+    "email": "eu@gmail.com",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJlZDMwMzFmOS01MjU2LTQ5YTQtYjZiNy1iODY4ZjYyNDY3YmUiLCJyb2xlIjoiaG9zcGl0YWxfZW1lcmdlbmN5X251cnNlIiwiZmFjaWxpdHlJZCI6IjEwYzJmMTlhLTRmNDEtNDE5MS05NWM5LWMxZjg3YWU1MzMxZCIsImlhdCI6MTc5NjQxODI4NSwiZXhwIjoxNzk2NDI1NDg1fQ.xAqCaM5d6V392GwEQKkCDWmws8Qs3L1I9dGH0D6DGxY",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJlZDMwMzFmOS01MjU2LTQ5YTQtYjZiNy1iODY4ZjYyNDY3YmUiLCJpYXQiOjE3OTY0MTgyODUsImV4cCI6MTc5NzAyMzA4NX0.m21WvTfljhn_RgqCbp81AcGhKIc-rGA6btaaHoKP0ZI",
+    "user": {
+      "id": "ed3031f9-5256-49a4-b6b7-b868f62467be",
+      "first_name": "Emergency",
+      "last_name": "Unit",
+      "email": "eu@gmail.com",
+      "role": "hospital_emergency_nurse",
+      "role_display": "Emergency Unit Nurse",
+      "facility_id": "10c2f19a-4f41-4191-95c9-c1f87ae5331d",
+      "facility_name": "Central State Hospital",
+      "facility_type": "hospital"
+    }
+  },
+  "doctor": {
+    "email": "doctor@demo.ehealth.gov",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJjYWYzMTg5NC1kOGI5LTQ4YmUtYmEzZC1jYjMxM2U1Y2ZkNDYiLCJyb2xlIjoiZG9jdG9yIiwiZmFjaWxpdHlJZCI6IjEwYzJmMTlhLTRmNDEtNDE5MS05NWM5LWMxZjg3YWU1MzMxZCIsImlhdCI6MTc5NjQxODI4NSwiZXhwIjoxNzk2NDI1NDg1fQ.QK88uVjGUv68jAs5xWTQDLosw7A1BjcCLe5MvwEsIsM",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJjYWYzMTg5NC1kOGI5LTQ4YmUtYmEzZC1jYjMxM2U1Y2ZkNDYiLCJpYXQiOjE3OTY0MTgyODUsImV4cCI6MTc5NzAyMzA4NX0.maMF80VJe8rUnFENyEjxQ_2r4-_SGzeo9RjNhshTxZU",
+    "user": {
+      "id": "caf31894-d8b9-48be-ba3d-cb313e5cfd46",
+      "first_name": "Demo",
+      "last_name": "Doctor",
+      "email": "doctor@demo.ehealth.gov",
+      "role": "doctor",
+      "role_display": "Doctor",
+      "facility_id": "10c2f19a-4f41-4191-95c9-c1f87ae5331d",
+      "facility_name": "Central State Hospital",
+      "facility_type": "hospital"
+    }
+  },
+  "ward_staff": {
+    "email": "ward.staff@demo.ehealth.gov",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI3ZjEzNjA4Ni00OTAyLTQxZGUtYmEwMi04MDJmMmEwYjlkYzIiLCJyb2xlIjoid2FyZF9zdGFmZiIsImZhY2lsaXR5SWQiOiIxMGMyZjE5YS00ZjQxLTQxOTEtOTVjOS1jMWY4N2FlNTMzMWQiLCJpYXQiOjE3OTY0MTgyODUsImV4cCI6MTc5NjQyNTQ4NX0.VmwD3nHTRAbUjYwWDUhs8kPI135D9U3dNEijAeBCF0w",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI3ZjEzNjA4Ni00OTAyLTQxZGUtYmEwMi04MDJmMmEwYjlkYzIiLCJpYXQiOjE3OTY0MTgyODUsImV4cCI6MTc5NzAyMzA4NX0.9mI64Py343CoxLY8FCslNFhA-PCZIho0gOOB79awJcs",
+    "user": {
+      "id": "7f136086-4902-41de-ba02-802f2a0b9dc2",
+      "first_name": "Demo",
+      "last_name": "Ward Staff",
+      "email": "ward.staff@demo.ehealth.gov",
+      "role": "ward_staff",
+      "role_display": "Ward Staff",
+      "facility_id": "10c2f19a-4f41-4191-95c9-c1f87ae5331d",
+      "facility_name": "Central State Hospital",
+      "facility_type": "hospital"
+    }
+  },
+  "icu_ward_nurse": {
+    "email": "icu@gmail.com",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI5NTZjMjRiYy1mNmE3LTQ1YmQtOWM2NS1kZjlkYWM3M2UxZjAiLCJyb2xlIjoiaWN1X3dhcmRfbnVyc2UiLCJmYWNpbGl0eUlkIjoiMTBjMmYxOWEtNGY0MS00MTkxLTk1YzktYzFmODdhZTUzMzFkIiwiaWF0IjoxNzk2NDE4Mjg1LCJleHAiOjE3OTY0MjU0ODV9.-aIFIL9PSrg8c2akCGs-Fc6vwb6AaOqFVngbZLYwwLU",
+    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI5NTZjMjRiYy1mNmE3LTQ1YmQtOWM2NS1kZjlkYWM3M2UxZjAiLCJpYXQiOjE3OTY0MTgyODUsImV4cCI6MTc5NzAyMzA4NX0.5oWlHrlUCVlxpwjFqbOLKCH72ufeWhTVvshoxUvCzM4",
+    "user": {
+      "id": "956c24bc-f6a7-45bd-9c65-df9dac73e1f0",
+      "first_name": "icu",
+      "last_name": "nurse",
+      "email": "icu@gmail.com",
+      "role": "icu_ward_nurse",
+      "role_display": "ICU Nurse",
+      "facility_id": "10c2f19a-4f41-4191-95c9-c1f87ae5331d",
+      "facility_name": "Central State Hospital",
+      "facility_type": "hospital"
+    }
+  }
+}
