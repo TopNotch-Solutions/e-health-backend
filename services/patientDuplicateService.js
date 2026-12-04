@@ -93,18 +93,53 @@ async function assertUniquePatientIdentifiers(
   }
 }
 
+const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function isLeapYear(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/**
+ * Digits 1–6 are YYMMDD. The century is not stored, so February 29 is
+ * accepted when either 19YY or 20YY is a leap year (2000-02-29 stays valid;
+ * 29 Feb in a non-leap year is rejected).
+ */
+function isValidNationalIdBirthDate(yymmdd) {
+  if (!/^\d{6}$/.test(yymmdd)) return false;
+  const yy = Number(yymmdd.slice(0, 2));
+  const month = Number(yymmdd.slice(2, 4));
+  const day = Number(yymmdd.slice(4, 6));
+  if (month < 1 || month > 12 || day < 1) return false;
+  if (month !== 2) return day <= DAYS_IN_MONTH[month];
+  if (day <= 28) return true;
+  if (day > 29) return false;
+  return isLeapYear(1900 + yy) || isLeapYear(2000 + yy);
+}
+
+function invalidNationalId(message) {
+  const err = new Error(message);
+  err.statusCode = 400;
+  return err;
+}
+
+/**
+ * Namibian national ID (Identification Act 21 of 1996): YYMMDDSSSSC.
+ * Digit 7 (sex / citizenship) is not restricted — 0 and 1 are common,
+ * but residency series use other values.
+ * Digit 11 is a check digit and is not used to reject the ID, so legacy
+ * numbers and data-entry edge cases are not blocked by a strict checksum.
+ */
 function validateNationalIdForRegistration(idNumber, { required = true } = {}) {
   const normalized = normalizeNationalId(idNumber);
   if (!normalized) {
     if (!required) return null;
-    const err = new Error('National ID is required to register a new patient.');
-    err.statusCode = 400;
-    throw err;
+    throw invalidNationalId('National ID is required to register a new patient.');
   }
   if (normalized.length !== NATIONAL_ID_LENGTH) {
-    const err = new Error(`National ID must be exactly ${NATIONAL_ID_LENGTH} digits.`);
-    err.statusCode = 400;
-    throw err;
+    throw invalidNationalId(`National ID must be exactly ${NATIONAL_ID_LENGTH} digits.`);
+  }
+  if (!isValidNationalIdBirthDate(normalized.slice(0, 6))) {
+    throw invalidNationalId('National ID must start with a real birth date (YYMMDD).');
   }
   return normalized;
 }

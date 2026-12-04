@@ -88,15 +88,17 @@ function parseDob(value) {
 
 exports.search = async (req, res) => {
   try {
+    const { Op } = require('sequelize');
     const idNumber = String(req.body?.id_number || req.query.id_number || '').trim();
     const dateOfBirthRaw = String(req.body?.date_of_birth || req.query.date_of_birth || '').trim();
+    const name = String(req.body?.name || req.query.name || '').trim();
 
-    if (!idNumber && !dateOfBirthRaw) {
-      return error(res, 'Provide either id_number or date_of_birth', 400);
+    if (!idNumber && !(dateOfBirthRaw && name)) {
+      return error(res, 'Provide either id_number, or both date_of_birth and name', 400);
     }
 
-    if (idNumber && dateOfBirthRaw) {
-      return error(res, 'Provide either id_number or date_of_birth, not both', 400);
+    if (idNumber && (dateOfBirthRaw || name)) {
+      return error(res, 'Provide either id_number, or both date_of_birth and name — not mixed', 400);
     }
 
     if (idNumber) {
@@ -122,8 +124,29 @@ exports.search = async (req, res) => {
       return error(res, err.message, err.statusCode || 400);
     }
 
+    if (name.length < 2) {
+      return error(res, 'Enter your full legal name.', 400);
+    }
+
+    const parts = name.split(/\s+/).filter(Boolean);
+    const conditions = [{ date_of_birth: dateOfBirth }];
+
+    if (parts.length >= 2) {
+      conditions.push(
+        { first_name: { [Op.like]: `%${parts[0]}%` } },
+        { last_name: { [Op.like]: `%${parts.slice(1).join(' ')}%` } }
+      );
+    } else {
+      conditions.push({
+        [Op.or]: [
+          { first_name: { [Op.like]: `%${name}%` } },
+          { last_name: { [Op.like]: `%${name}%` } },
+        ],
+      });
+    }
+
     const match = await Patient.findOne({
-      where: { date_of_birth: dateOfBirth },
+      where: { [Op.and]: conditions },
       attributes: ['id'],
     });
 
