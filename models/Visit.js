@@ -41,6 +41,8 @@ module.exports = (sequelize, DataTypes) => {
     Visit.hasOne(models.Admission, { foreignKey: 'visit_id', as: 'admission' });
     Visit.hasMany(models.TransportRequest, { foreignKey: 'visit_id', as: 'transportRequests' });
     Visit.hasOne(models.ClinicHospitalTransfer, { foreignKey: 'visit_id', as: 'clinicHospitalTransfer' });
+    Visit.hasOne(models.ClinicHospitalTransfer, { foreignKey: 'hospital_visit_id', as: 'inboundHospitalTransfer' });
+    Visit.hasMany(models.BloodOrder, { foreignKey: 'visit_id', as: 'bloodOrders' });
     Visit.hasMany(models.Referral, { foreignKey: 'visit_id', as: 'referrals' });
     Visit.hasOne(models.MortuaryRecord, { foreignKey: 'visit_id', as: 'mortuaryRecord' });
     Visit.hasOne(models.MaternityEpisode, { foreignKey: 'visit_id', as: 'maternityEpisode' });
@@ -49,6 +51,7 @@ module.exports = (sequelize, DataTypes) => {
     Visit.hasMany(models.MaternityPnwDailyRecord, { foreignKey: 'visit_id', as: 'maternityPnwRecords' });
     Visit.hasMany(models.MaternityIcuDailyRecord, { foreignKey: 'visit_id', as: 'maternityIcuRecords' });
     Visit.hasMany(models.MaternityNicuRecord, { foreignKey: 'mother_visit_id', as: 'maternityNicuRecords' });
+    Visit.hasMany(models.MaternityNewborn, { foreignKey: 'mother_visit_id', as: 'maternityNewborns' });
   };
 
   return Visit;

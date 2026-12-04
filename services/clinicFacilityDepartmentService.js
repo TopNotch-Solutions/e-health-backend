@@ -90,6 +90,55 @@ function daysAgo(n) {
   return d;
 }
 
+async function ensureBloodRoomDepartments() {
+  const { ROLES } = require('../config/roles');
+  const facilities = await Facility.findAll({
+    where: { type: ['clinic', 'hospital', 'health_center'] },
+  });
+  for (const facility of facilities) {
+    if (!isClinicFacility(facility) && !isHospitalFacility(facility)) continue;
+    await seedDepartmentsForFacility(facility.id, [ROLES.BLOOD_ROOM]);
+  }
+}
+
+async function ensureBloodRoomDemoUsers() {
+  const bcrypt = require('bcryptjs');
+  const { v4: uuidv4 } = require('uuid');
+  const { User, Role } = require('../models');
+  const { DEFAULT_DEMO_PASSWORD } = require('../config/clinicRoles');
+  const { ROLES } = require('../config/roles');
+
+  const role = await Role.findOne({ where: { name: ROLES.BLOOD_ROOM } });
+  if (!role) return;
+
+  const facilities = await Facility.findAll({
+    where: { type: ['clinic', 'hospital', 'health_center'] },
+  });
+  const hash = await bcrypt.hash(DEFAULT_DEMO_PASSWORD, 10);
+
+  for (const facility of facilities) {
+    if (!isClinicFacility(facility) && !isHospitalFacility(facility)) continue;
+    const existing = await User.findOne({
+      where: { facility_id: facility.id, role_id: role.id, is_active: true },
+    });
+    if (existing) continue;
+
+    const short = String(facility.id).replace(/-/g, '').slice(0, 8);
+    await User.create({
+      id: uuidv4(),
+      facility_id: facility.id,
+      role_id: role.id,
+      employee_id: `DEMO-BLOOD-ROOM-${short}`,
+      first_name: 'Demo',
+      last_name: 'Blood Room',
+      email: `blood_room.${short}@demo.ehealth.gov`,
+      password_hash: hash,
+      phone: '0810000000',
+      is_active: true,
+    });
+  }
+}
+
 async function seedDepartmentsForFacility(facilityId, departmentKeys, transaction) {
   const facility = await Facility.findByPk(facilityId, { transaction });
   const uniqueKeys = [...new Set(departmentKeys.filter((key) => isValidDepartmentKeyForFacility(key, facility)))];
@@ -702,6 +751,8 @@ module.exports = {
   getCascadeRemovals,
   resolveTemplateKeys,
   seedDepartmentsForFacility,
+  ensureBloodRoomDepartments,
+  ensureBloodRoomDemoUsers,
   getActiveDepartmentKeys,
   getActiveQueueDepartmentsForFacility,
   getHospitalFrontOfficeRoutingForFacility,

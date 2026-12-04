@@ -35,4 +35,11 @@ router.post('/icu/sign-off', authorize('admission', 'update'), maternityControll
 router.get('/nicu/:visitId/records', authorize('vitals', 'read'), maternityController.getNicuRecords);
 router.post('/nicu/register-newborn', authorize('patient', 'create'), maternityController.registerNewborn);
 
+router.get(
+  '/patients/:patientId/family',
+  authorize('patient', 'read'),
+  maternityController.getMaternityFamily
+);
+router.post('/newborns', authorize('patient', 'create'), maternityController.registerMaternityNewborn);
+
 module.exports = router;

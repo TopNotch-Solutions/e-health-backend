@@ -53,6 +53,9 @@ function initSocket(server) {
     if (socket.userRole === 'pediatric_corner') {
       socket.join('room:pediatric');
     }
+    if (socket.userRole === 'blood_room') {
+      socket.join('room:blood_room');
+    }
     if (socket.userRole === 'emergency_unit_nurse') {
       socket.join('room:emergency_unit');
     }

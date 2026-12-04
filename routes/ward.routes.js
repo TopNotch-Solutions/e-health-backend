@@ -163,6 +163,13 @@ router.put(
   wardController.confirmArrival
 );
 
+router.post(
+  '/admissions/:id/discharge',
+  authorize('admission', 'update'),
+  auditMiddleware('admission'),
+  wardController.dischargeAdmittedPatient
+);
+
 // Get ward supervisor dashboard
 router.get('/:id/dashboard', authorize('ward', 'read'), wardController.getDashboard);
 

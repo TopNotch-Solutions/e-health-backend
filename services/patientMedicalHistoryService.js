@@ -1,6 +1,7 @@
 'use strict';
 
 const { Visit, QueueEntry, Admission } = require('../models');
+const maternityNewbornService = require('./maternityNewbornService');
 const { routingLabel } = require('../config/clinicQueueDepartments');
 const {
   HOSPITAL_OUTPATIENT_DEPARTMENTS,
@@ -134,25 +135,53 @@ function parseActionsTaken(raw) {
   return null;
 }
 
-function hospitalOutpatientConsultations(visit) {
+function consultationDisposition(consultation) {
+  return parseActionsTaken(consultation?.actions_taken)?.hospital_outpatient_disposition || null;
+}
+
+function isEmergencyUnitTriageConsultation(consultation) {
+  const diagnosis = String(consultation?.diagnosis || '').toLowerCase();
+  return diagnosis.includes('emergency unit triage')
+    || diagnosis.includes('referred to hospital doctor');
+}
+
+function pickConsultation(consultation, actionsOverride = null) {
+  const row = pick(consultation, ['diagnosis', 'notes', 'actions_taken', 'dental_exam', 'created_at']);
+  if (!row) return null;
+  if (actionsOverride) row.actions_taken = actionsOverride;
+  return row;
+}
+
+function hospitalOutpatientConsultations(visit, department) {
   return (visit.consultations || [])
     .map((c) => {
       const actions = parseActionsTaken(c.actions_taken);
-      if (!actions?.hospital_outpatient_disposition) return null;
-      return pick(c, ['diagnosis', 'notes', 'actions_taken', 'dental_exam', 'created_at']);
+      const disposition = actions?.hospital_outpatient_disposition || null;
+      if (department === 'hospital_emergency_unit') {
+        if (disposition === 'hospital_doctor' || isEmergencyUnitTriageConsultation(c)) {
+          return pickConsultation(c, { hospital_outpatient_disposition: disposition || 'hospital_doctor' });
+        }
+        return null;
+      }
+      if (!disposition || disposition === 'hospital_doctor') return null;
+      return pickConsultation(c);
     })
     .filter(Boolean);
 }
 
-function hospitalOutpatientClinical(visit) {
+function transferForHistory(visit) {
+  return visit.clinicHospitalTransfer || visit.inboundHospitalTransfer || null;
+}
+
+function hospitalOutpatientClinical(visit, department) {
   const out = {};
   const vitals = sanitizeHospitalOutpatientVitals(visit.vitals);
   if (vitals) out.hospital_outpatient_vitals = vitals;
 
-  const consultations = hospitalOutpatientConsultations(visit);
+  const consultations = hospitalOutpatientConsultations(visit, department);
   if (consultations.length) out.hospital_outpatient_consultations = consultations;
 
-  const transfer = clinicalTransferForHistory(visit.clinicHospitalTransfer);
+  const transfer = clinicalTransferForHistory(transferForHistory(visit));
   if (transfer) out.hospital_transfer = transfer;
 
   return Object.keys(out).length ? out : null;
@@ -236,10 +265,48 @@ function screeningAssessmentClinical(assessment) {
 }
 
 function consultationsClinical(visit) {
-  const rows = (visit.consultations || []).map((c) =>
-    pick(c, ['diagnosis', 'notes', 'actions_taken', 'dental_exam', 'created_at'])
-  ).filter(Boolean);
+  const rows = (visit.consultations || [])
+    .filter((c) => {
+      const disposition = consultationDisposition(c);
+      if (disposition === 'hospital_doctor') return false;
+      if (isEmergencyUnitTriageConsultation(c) && !parseActionsTaken(c.actions_taken)?.nurse_intake) {
+        return false;
+      }
+      return true;
+    })
+    .map((c) => pick(c, ['diagnosis', 'notes', 'actions_taken', 'dental_exam', 'created_at']))
+    .filter(Boolean);
   return rows.length ? { consultations: rows } : null;
+}
+
+function bloodRoomClinical(visit) {
+  const orders = (visit.bloodOrders || [])
+    .map((order) => {
+      const json = order.toJSON ? order.toJSON() : order;
+      const tests = Array.isArray(json.tests)
+        ? json.tests.map((test) => pick(test, ['id', 'name', 'sampleType', 'category'])).filter(Boolean)
+        : [];
+      return pick({
+        status: json.status,
+        tests,
+        clinical_notes: json.clinical_notes,
+        is_emergency: json.is_emergency,
+        completed_at: json.completed_at,
+        samples: (json.samples || [])
+          .map((sample) => pick(sample, [
+            'barcode', 'status', 'collected_at', 'rejection_reason', 'rejected_at',
+            'retained_until', 'disposed_at', 'disposal_notes',
+          ]))
+          .filter(Boolean),
+        results: (json.results || [])
+          .map((result) => pick(result, [
+            'test_name', 'value', 'unit', 'flag', 'reference_range', 'notes', 'confirmed_at', 'created_at',
+          ]))
+          .filter(Boolean),
+      }, ['status', 'tests', 'clinical_notes', 'is_emergency', 'completed_at', 'samples', 'results']);
+    })
+    .filter(Boolean);
+  return orders.length ? { blood_orders: orders } : null;
 }
 
 function clinicalTransferForHistory(transfer) {
@@ -257,6 +324,9 @@ function clinicalTransferForHistory(transfer) {
     'critical_notes',
   ]);
   if (!row) return null;
+  if (transfer.clinicFacility?.name) {
+    row.source_clinic = transfer.clinicFacility.name;
+  }
   if (transfer.hospitalFacility?.name) {
     row.destination_hospital = transfer.hospitalFacility.name;
   }
@@ -334,6 +404,38 @@ function serializeMaternityRecords(records, fields) {
     .filter(Boolean);
 }
 
+function serializeMaternityNewborns(records) {
+  return (records || [])
+    .map((row) => {
+      const json = row.toJSON ? row.toJSON() : row;
+      const child = json.child || null;
+      return pick({
+        given_name: json.given_name,
+        sex: json.sex,
+        date_time_of_birth: json.date_time_of_birth,
+        gestation_weeks: json.gestation_weeks,
+        birth_weight_grams: json.birth_weight_grams,
+        delivery_type: json.delivery_type,
+        registered_from: json.registered_from,
+        child_patient_id: json.child_patient_id,
+        child_patient_number: child?.patient_number || null,
+        child_name: child
+          ? [child.first_name, child.last_name].filter(Boolean).join(' ').trim() || null
+          : null,
+      }, [
+        'given_name', 'sex', 'date_time_of_birth', 'gestation_weeks', 'birth_weight_grams',
+        'delivery_type', 'registered_from', 'child_patient_id', 'child_patient_number', 'child_name',
+      ]);
+    })
+    .filter(Boolean);
+}
+
+function withMaternityNewborns(clinical, visit) {
+  const newborns = serializeMaternityNewborns(visit.maternityNewborns);
+  if (!newborns.length) return clinical;
+  return { ...(clinical || {}), maternity_newborns: newborns };
+}
+
 function maternityClinicalForDepartment(visit, department) {
   const v = visit;
 
@@ -351,7 +453,10 @@ function maternityClinicalForDepartment(visit, department) {
       'record_date', 'is_admission_day', 'admission_reason', 'mode_of_arrival',
       'vitals', 'abdominal_update', 'active_labour', 'serial_progress', 'signed_off_at',
     ]);
-    return records.length ? { maternity_anw_daily_records: records } : null;
+    return withMaternityNewborns(
+      records.length ? { maternity_anw_daily_records: records } : null,
+      v
+    );
   }
 
   if (department === MATERNITY_DEPARTMENTS.PNW) {
@@ -367,7 +472,7 @@ function maternityClinicalForDepartment(visit, department) {
     const out = {};
     if (records.length) out.maternity_pnw_daily_records = records;
     if (episode) out.maternity_episode = episode;
-    return Object.keys(out).length ? out : null;
+    return withMaternityNewborns(Object.keys(out).length ? out : null, v);
   }
 
   if (department === MATERNITY_DEPARTMENTS.ICU) {
@@ -375,7 +480,10 @@ function maternityClinicalForDepartment(visit, department) {
       'record_date', 'extreme_indicators', 'continuous_parameters',
       'multiple_origin_tracking', 'signed_off_at',
     ]);
-    return records.length ? { maternity_icu_daily_records: records } : null;
+    return withMaternityNewborns(
+      records.length ? { maternity_icu_daily_records: records } : null,
+      v
+    );
   }
 
   if (department === MATERNITY_DEPARTMENTS.NICU) {
@@ -383,7 +491,10 @@ function maternityClinicalForDepartment(visit, department) {
       'date_time_of_birth', 'sex', 'name', 'gestation_weeks',
       'clinical_status', 'apgar_matrix', 'child_patient_id',
     ]);
-    return records.length ? { maternity_nicu_records: records } : null;
+    return withMaternityNewborns(
+      records.length ? { maternity_nicu_records: records } : null,
+      v
+    );
   }
 
   if (department === MATERNITY_DEPARTMENTS.FRONT_OFFICE && v.maternityEpisode) {
@@ -437,7 +548,7 @@ function clinicalForDepartment(visit, department) {
   }
   if (dept === 'booking_room') {
     const out = {};
-    const transfer = clinicalTransferForHistory(v.clinicHospitalTransfer);
+    const transfer = clinicalTransferForHistory(transferForHistory(v));
     if (transfer) out.hospital_transfer = transfer;
     const referral = latestReferralClinical(v.referrals);
     if (referral) Object.assign(out, referral);
@@ -520,8 +631,11 @@ function clinicalForDepartment(visit, department) {
       })),
     };
   }
+  if (dept === 'blood_room') {
+    return bloodRoomClinical(v);
+  }
   if (HOSPITAL_OUTPATIENT_DEPT_SET.has(dept)) {
-    return hospitalOutpatientClinical(v);
+    return hospitalOutpatientClinical(v, dept);
   }
 
   return null;
@@ -545,6 +659,145 @@ function stopSortTime(stop) {
   return new Date(stop.arrived_at || stop.started_at || 0).getTime();
 }
 
+function hasDepartment(stops, ...departments) {
+  return (stops || []).some((stop) => departments.includes(stop.department));
+}
+
+function syntheticStop({
+  department,
+  department_label,
+  status,
+  arrived_at,
+  started_at,
+  completed_at,
+  notes,
+  clinical,
+}) {
+  return {
+    department,
+    department_label,
+    status: status || 'completed',
+    priority: null,
+    arrived_at: arrived_at || null,
+    started_at: started_at || arrived_at || null,
+    completed_at: completed_at || null,
+    notes: notes || null,
+    clinical: clinical || null,
+  };
+}
+
+function appendCapturedProcessStops(visit, stops) {
+  const extras = [];
+  const completedAt = visit.completed_at || null;
+  const status = visit.status && visit.status !== 'in_progress' ? visit.status : 'completed';
+
+  const vitalsAlreadyCaptured = (stops || []).some((stop) =>
+    Boolean(stop.clinical?.vitals || stop.clinical?.hospital_outpatient_vitals)
+  );
+  if (!vitalsAlreadyCaptured && !hasDepartment(stops, 'parameter_nurse', 'nurse', 'anc_nurse')) {
+    const vitals = sanitizeVitals(visit.vitals);
+    if (vitals) {
+      const at = visit.vitals?.recorded_at || visit.created_at;
+      extras.push(syntheticStop({
+        department: 'nurse',
+        department_label: routingLabelForDepartment('nurse'),
+        status,
+        arrived_at: at,
+        started_at: at,
+        completed_at: completedAt,
+        clinical: { vitals },
+      }));
+    }
+  }
+
+  if (!hasDepartment(stops, 'doctor', 'master_doctor', 'emergency_unit_doctor')) {
+    const clinical = consultationsClinical(visit);
+    if (clinical) {
+      const first = (visit.consultations || [])[0];
+      const at = first?.created_at || visit.created_at;
+      extras.push(syntheticStop({
+        department: 'doctor',
+        department_label: routingLabelForDepartment('doctor'),
+        status,
+        arrived_at: at,
+        started_at: at,
+        completed_at: completedAt,
+        clinical,
+      }));
+    }
+  }
+
+  const transferAlreadyCaptured = (stops || []).some((stop) => stop.clinical?.hospital_transfer);
+  if (!hasDepartment(stops, 'booking_room') && !transferAlreadyCaptured) {
+    const clinical = clinicalForDepartment(visit, 'booking_room');
+    if (clinical) {
+      const transfer = transferForHistory(visit);
+      const referral = (visit.referrals || [])[0];
+      const at = transfer?.planned_at || transfer?.created_at || referral?.created_at || visit.created_at;
+      extras.push(syntheticStop({
+        department: 'booking_room',
+        department_label: routingLabelForDepartment('booking_room'),
+        status,
+        arrived_at: at,
+        started_at: at,
+        completed_at: completedAt,
+        notes: transfer?.transfer_reason || referral?.reason || null,
+        clinical,
+      }));
+    }
+  }
+
+  if (!hasDepartment(stops, 'blood_room')) {
+    const clinical = bloodRoomClinical(visit);
+    if (clinical) {
+      const first = (visit.bloodOrders || [])[0];
+      const at = first?.created_at || visit.created_at;
+      extras.push(syntheticStop({
+        department: 'blood_room',
+        department_label: routingLabelForDepartment('blood_room'),
+        status,
+        arrived_at: at,
+        started_at: at,
+        completed_at: first?.completed_at || completedAt,
+        clinical,
+      }));
+    }
+  }
+
+  return [...stops, ...extras].sort((a, b) => stopSortTime(a) - stopSortTime(b));
+}
+
+function enrichDoctorStopWithAdmission(stops, admissionStops) {
+  const doctor = (stops || []).find((stop) =>
+    ['doctor', 'master_doctor', 'emergency_unit_doctor'].includes(stop.department)
+  );
+  const admission = (admissionStops || [])[0];
+  if (!doctor || !admission) return stops;
+
+  const hasAdmit = (doctor.clinical?.consultations || []).some((row) => {
+    const disposition = parseActionsTaken(row.actions_taken)?.hospital_outpatient_disposition;
+    if (disposition === 'admit') return true;
+    return String(row.diagnosis || '').toLowerCase().startsWith('admitted to');
+  });
+  if (hasAdmit) return stops;
+
+  const wardName = admission.clinical?.ward_location?.ward_name || admission.department_label || 'ward';
+  const admitRow = {
+    diagnosis: `Admitted to ${wardName}`,
+    notes: null,
+    actions_taken: {
+      hospital_outpatient_disposition: 'admit',
+      ward_type: admission.clinical?.ward_location?.ward_type || null,
+    },
+    created_at: doctor.completed_at || admission.arrived_at,
+  };
+  doctor.clinical = {
+    ...(doctor.clinical || {}),
+    consultations: [...(doctor.clinical?.consultations || []), admitRow],
+  };
+  return stops;
+}
+
 function serializeVisit(visit, queueEntries, admissions = []) {
   const row = visit.toJSON ? visit.toJSON() : visit;
   const queueStops = (queueEntries || [])
@@ -556,7 +809,11 @@ function serializeVisit(visit, queueEntries, admissions = []) {
     .filter((a) => a.visit_id === visit.id)
     .map((admission) => serializeAdmissionStop(admission));
 
-  const stops = [...queueStops, ...admissionStops].sort((a, b) => stopSortTime(a) - stopSortTime(b));
+  const combined = enrichDoctorStopWithAdmission(
+    [...queueStops, ...admissionStops].sort((a, b) => stopSortTime(a) - stopSortTime(b)),
+    admissionStops
+  );
+  const stops = appendCapturedProcessStops(visit, combined);
 
   return {
     id: row.id,
@@ -571,6 +828,19 @@ function serializeVisit(visit, queueEntries, admissions = []) {
     vitals: sanitizeVitals(visit.vitals),
     stops,
   };
+}
+
+async function familyForHistory(patientId) {
+  try {
+    return await maternityNewbornService.getFamilyForPatient(patientId);
+  } catch {
+    return {
+      patient_id: patientId,
+      is_newborn: false,
+      mother: null,
+      newborns: [],
+    };
+  }
 }
 
 /**
@@ -608,9 +878,36 @@ async function getClinicalMedicalHistory(patientId, facilityId) {
       { association: 'maternityIcuRecords', separate: true, order: [['record_date', 'ASC']] },
       { association: 'maternityNicuRecords', separate: true, order: [['created_at', 'ASC']] },
       {
+        association: 'maternityNewborns',
+        separate: true,
+        order: [['date_time_of_birth', 'ASC']],
+        include: [{ association: 'child', attributes: ['id', 'patient_number', 'first_name', 'last_name', 'sex'] }],
+      },
+      {
         association: 'clinicHospitalTransfer',
         required: false,
-        include: [{ association: 'hospitalFacility', attributes: ['id', 'name'] }],
+        include: [
+          { association: 'hospitalFacility', attributes: ['id', 'name'] },
+          { association: 'clinicFacility', attributes: ['id', 'name'] },
+        ],
+      },
+      {
+        association: 'inboundHospitalTransfer',
+        required: false,
+        include: [
+          { association: 'hospitalFacility', attributes: ['id', 'name'] },
+          { association: 'clinicFacility', attributes: ['id', 'name'] },
+        ],
+      },
+      {
+        association: 'bloodOrders',
+        required: false,
+        separate: true,
+        order: [['created_at', 'ASC']],
+        include: [
+          { association: 'samples', separate: true, order: [['created_at', 'ASC']] },
+          { association: 'results', separate: true, order: [['created_at', 'ASC']] },
+        ],
       },
       { association: 'referrals', required: false },
       { association: 'mortuaryRecord', required: false },
@@ -618,8 +915,7 @@ async function getClinicalMedicalHistory(patientId, facilityId) {
     order: [['created_at', 'DESC']],
   });
 
-  if (!visits.length) return { visits: [] };
-
+  const family = await familyForHistory(patientId);
   const visitIds = visits.map((v) => v.id);
   const queueEntries = await QueueEntry.findAll({
     where: { visit_id: visitIds },
@@ -672,6 +968,7 @@ async function getClinicalMedicalHistory(patientId, facilityId) {
 
   return {
     visits: visits.map((visit) => serializeVisit(visit, queueEntries, admissions)),
+    family,
   };
 }
 

@@ -86,6 +86,7 @@ app.use('/api/v1/consultations', require('./routes/doctor.routes'));
 app.use('/api/v1/icd10', require('./routes/icd10.routes'));
 app.use('/api/v1/prescriptions', require('./routes/pharmacy.routes'));
 app.use('/api/v1/lab', require('./routes/lab.routes'));
+app.use('/api/v1/blood-room', require('./routes/bloodRoom.routes'));
 app.use('/api/v1/sonar', require('./routes/sonar.routes'));
 app.use('/api/v1/wards', require('./routes/ward.routes'));
 app.use('/api/v1/transport', require('./routes/transport.routes'));
@@ -146,6 +147,14 @@ sequelize.authenticate()
   })
   .then(() => {
     console.log('Hospital departments seeded where missing');
+    const {
+      ensureBloodRoomDepartments,
+      ensureBloodRoomDemoUsers,
+    } = require('./services/clinicFacilityDepartmentService');
+    return ensureBloodRoomDepartments().then(() => ensureBloodRoomDemoUsers());
+  })
+  .then(() => {
+    console.log('Blood Room departments and demo staff seeded where missing');
   })
   .then(() => {
     // Schema changes belong in migrations (`npm run db:migrate`), not sync+alter.

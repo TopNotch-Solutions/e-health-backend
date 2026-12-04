@@ -24,6 +24,7 @@ const CLINIC_DEPARTMENT_DEFINITIONS = [
   { key: ROLES.EMERGENCY_UNIT_DOCTOR, label: 'Emergency Unit Doctor', queue_department: 'emergency_unit_doctor', activity_mode: 'queue' },
   { key: ROLES.BOOKING_ROOM, label: 'Booking Room', queue_department: 'booking_room', activity_mode: 'queue' },
   { key: ROLES.DERMATOLOGIST, label: 'Dermatologist', queue_department: 'dermatologist', activity_mode: 'queue' },
+  { key: ROLES.BLOOD_ROOM, label: 'Blood Room', queue_department: 'blood_room', activity_mode: 'queue' },
   { key: ROLES.PHARMACIST, label: 'Pharmacy', queue_department: 'pharmacy', activity_mode: 'queue' },
   { key: ROLES.PHARMACY_SUPERVISOR, label: 'Pharmacy Supervisor', queue_department: 'pharmacy', activity_mode: 'queue' },
   { key: ROLES.BILLING_CLERK, label: 'Billing', queue_department: 'billing', activity_mode: 'queue' },

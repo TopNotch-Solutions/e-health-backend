@@ -134,6 +134,20 @@ exports.saveVitals = async (req, res) => {
   }
 };
 
+exports.routeToHospitalDoctor = async (req, res) => {
+  try {
+    const result = await hospitalOutpatientService.routeToHospitalDoctor({
+      visitId: req.body.visit_id,
+      queueEntryId: req.body.queue_entry_id,
+      notes: req.body.notes,
+      user: req.user,
+    });
+    return success(res, result, 'Patient sent to hospital doctor');
+  } catch (err) {
+    return error(res, err.message || 'Failed to send patient to hospital doctor', err.statusCode || 500);
+  }
+};
+
 exports.admitToWard = async (req, res) => {
   try {
     const result = await hospitalOutpatientService.admitToWard({

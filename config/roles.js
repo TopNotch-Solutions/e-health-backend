@@ -11,6 +11,7 @@ const ROLES = {
   PHARMACY_SUPERVISOR: 'pharmacy_supervisor',
   LAB_TECHNICIAN: 'lab_technician',
   LABORATORY_SUPERVISOR: 'laboratory_supervisor',
+  BLOOD_ROOM: 'blood_room',
   RADIOLOGIST: 'radiologist',
   RADIOLOGIST_SUPERVISOR: 'radiologist_supervisor',
   WARD_SUPERVISOR: 'ward_supervisor',
@@ -213,6 +214,13 @@ const ROLE_PERMISSIONS = {
     analytics: ['read'],
     queue: ['read'],
   },
+  [ROLES.BLOOD_ROOM]: {
+    patient: ['read'],
+    consultation: ['read'],
+    lab_request: ['read', 'update'],
+    lab_result: ['create', 'read', 'update'],
+    queue: ['read', 'update', 'push'],
+  },
   [ROLES.RADIOLOGIST]: {
     patient: ['read'],
     sonar_request: ['read', 'update'],
@@ -398,14 +406,20 @@ ROLE_PERMISSIONS[ROLES.MATERNITY_FRONT_OFFICER] = {
   queue: ['create', 'read', 'push', 'update'],
 };
 
+ROLE_PERMISSIONS[ROLES.MATERNITY_ANC_STAFF] = MATERNITY_NURSE_PERMISSIONS;
+
+const MATERNITY_WARD_PERMISSIONS = {
+  ...MATERNITY_NURSE_PERMISSIONS,
+  patient: ['create', 'read'],
+};
+
 [
-  ROLES.MATERNITY_ANC_STAFF,
   ROLES.MATERNITY_ANW_STAFF,
   ROLES.MATERNITY_PNW_STAFF,
   ROLES.MATERNITY_ICU_STAFF,
   ROLES.MATERNITY_NICU_STAFF,
 ].forEach((role) => {
-  ROLE_PERMISSIONS[role] = MATERNITY_NURSE_PERMISSIONS;
+  ROLE_PERMISSIONS[role] = MATERNITY_WARD_PERMISSIONS;
 });
 
 const { WARD_STAFF_ROLE_SLUGS } = require('./wardStaffConfig');

@@ -14,6 +14,7 @@ module.exports = (sequelize, DataTypes) => {
     address: { type: DataTypes.TEXT },
     emergency_contact_name: { type: DataTypes.STRING(100) },
     emergency_contact_phone: { type: DataTypes.STRING(20) },
+    mother_patient_id: { type: DataTypes.CHAR(36), allowNull: true },
     is_emergency: { type: DataTypes.BOOLEAN, defaultValue: false },
     temp_id: { type: DataTypes.STRING(20) },
   }, {
@@ -27,6 +28,9 @@ module.exports = (sequelize, DataTypes) => {
     Patient.hasMany(models.Visit, { foreignKey: 'patient_id', as: 'visits' });
     Patient.hasMany(models.HivTestResult, { foreignKey: 'patient_id', as: 'hivTestResults' });
     Patient.hasMany(models.ArtEpisode, { foreignKey: 'patient_id', as: 'artEpisodes' });
+    Patient.belongsTo(models.Patient, { foreignKey: 'mother_patient_id', as: 'mother' });
+    Patient.hasMany(models.Patient, { foreignKey: 'mother_patient_id', as: 'newborns' });
+    Patient.hasMany(models.MaternityNewborn, { foreignKey: 'mother_patient_id', as: 'maternityNewborns' });
   };
 
   return Patient;

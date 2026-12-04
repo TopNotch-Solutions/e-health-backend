@@ -35,6 +35,7 @@ const CORE_HOSPITAL_DEFINITIONS = [
   { key: ROLES.PHARMACY_SUPERVISOR, label: 'Pharmacy Supervisor', queue_department: 'pharmacy', activity_mode: 'queue' },
   { key: ROLES.LAB_TECHNICIAN, label: 'Laboratory', queue_department: 'lab', activity_mode: 'queue' },
   { key: ROLES.LABORATORY_SUPERVISOR, label: 'Laboratory Supervisor', queue_department: 'lab', activity_mode: 'queue' },
+  { key: ROLES.BLOOD_ROOM, label: 'Blood Room', queue_department: 'blood_room', activity_mode: 'queue' },
   { key: ROLES.RADIOLOGIST, label: 'Radiology (Sonar)', queue_department: 'sonar', activity_mode: 'queue' },
   { key: ROLES.RADIOLOGIST_SUPERVISOR, label: 'Radiology Supervisor', queue_department: 'sonar', activity_mode: 'queue' },
   { key: ROLES.BILLING_CLERK, label: 'Billing', queue_department: 'billing', activity_mode: 'queue' },

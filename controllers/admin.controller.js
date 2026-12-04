@@ -16,6 +16,9 @@ const {
   isRoleAllowedAtFacility,
 } = require('../config/clinicRoles');
 const { resolveNationalAdminFacility, NATIONAL_ADMIN_FACILITY_NAME } = require('../utils/nationalAdmin');
+const { validateNamibiaMobile } = require('../utils/namibiaPhone');
+const { generateStrongPassword } = require('../utils/passwordGenerator');
+const { sendConnectSms } = require('../utils/connectSMS');
 const { ensureRolesSynced } = require('../services/roleSyncService');
 const {
   CLINIC_DEPARTMENT_DEFINITIONS,
@@ -727,10 +730,17 @@ exports.getUsers = async (req, res) => {
 exports.createUser = async (req, res) => {
   try {
     const {
-      first_name, last_name, email, password, role_id, employee_id, phone, facility_id,
+      first_name, last_name, email, role_id, employee_id, phone, facility_id,
     } = req.body;
     if (!first_name || !last_name || !email || !role_id) {
       return error(res, 'first_name, last_name, email, and role_id are required', 400);
+    }
+
+    let normalizedPhone;
+    try {
+      normalizedPhone = validateNamibiaMobile(phone, { label: 'staff phone number' });
+    } catch (phoneErr) {
+      return error(res, phoneErr.message, phoneErr.statusCode || 400);
     }
 
     const targetFacilityId = isSystemAdmin(req)
@@ -763,7 +773,7 @@ exports.createUser = async (req, res) => {
     if (existing) return error(res, 'Email already in use', 400);
 
     const isClinic = isClinicFacility(facility);
-    const tempPassword = (password && String(password).trim()) || DEFAULT_DEMO_PASSWORD;
+    const tempPassword = generateStrongPassword(12);
     const password_hash = await bcrypt.hash(tempPassword, 10);
 
     const user = await sequelize.transaction(async (transaction) => {
@@ -776,7 +786,7 @@ exports.createUser = async (req, res) => {
         last_name: last_name.trim(),
         email: email.trim(),
         password_hash,
-        phone: phone || null,
+        phone: normalizedPhone,
         is_active: true,
         created_by: req.user.id,
       }, { transaction });
@@ -794,6 +804,27 @@ exports.createUser = async (req, res) => {
       return createdUser;
     });
 
+    const smsConfigured = Boolean(process.env.SMS_API_URL && process.env.SMS_API_USERNAME);
+    let smsSent = false;
+    let smsError = null;
+    if (smsConfigured) {
+      try {
+        const smsBody = (
+          'E-Health: Your account is ready. Your username is your work email. '
+          + `Temporary password: ${tempPassword}. Sign in and change it after first login.`
+        );
+        await sendConnectSms(normalizedPhone, smsBody);
+        smsSent = true;
+      } catch (smsErr) {
+        smsError = smsErr.message || 'Failed to send login SMS';
+        console.error('Employee onboarding SMS failed:', smsErr.message, smsErr.cause || '');
+      }
+    } else {
+      console.warn(
+        `[employee-onboarding] SMS not configured. Temporary password for ${email.trim()} (${normalizedPhone}): ${tempPassword}`
+      );
+    }
+
     const result = await User.findByPk(user.id, {
       attributes: { exclude: ['password_hash'] },
       include: [
@@ -803,10 +834,23 @@ exports.createUser = async (req, res) => {
     });
 
     const payload = result.toJSON();
-    payload.temporary_password = tempPassword;
+    payload.sms_sent = smsSent;
+    payload.phone = normalizedPhone;
+    // Only return the password when SMS did not go out, so an admin can still hand it over.
+    if (!smsSent) {
+      payload.temporary_password = tempPassword;
+      if (smsError) payload.sms_error = smsError;
+    }
 
-    return created(res, payload, isClinic ? 'Clinic employee registered' : 'User created');
+    const message = smsSent
+      ? (isClinic
+        ? 'Clinic employee registered — login password sent by SMS'
+        : 'User created — login password sent by SMS')
+      : (isClinic ? 'Clinic employee registered' : 'User created');
+
+    return created(res, payload, message);
   } catch (err) {
+    if (err.statusCode) return error(res, err.message, err.statusCode);
     console.error('Create user error:', err);
     return error(res, 'Failed to create user', 500);
   }

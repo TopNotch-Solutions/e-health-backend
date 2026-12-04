@@ -28,6 +28,7 @@ module.exports = (sequelize, DataTypes) => {
     MaternityEpisode.hasMany(models.MaternityAnwDailyRecord, { foreignKey: 'episode_id', as: 'anwRecords' });
     MaternityEpisode.hasMany(models.MaternityPnwDailyRecord, { foreignKey: 'episode_id', as: 'pnwRecords' });
     MaternityEpisode.hasMany(models.MaternityIcuDailyRecord, { foreignKey: 'episode_id', as: 'icuRecords' });
+    MaternityEpisode.hasMany(models.MaternityNewborn, { foreignKey: 'episode_id', as: 'newborns' });
   };
 
   return MaternityEpisode;

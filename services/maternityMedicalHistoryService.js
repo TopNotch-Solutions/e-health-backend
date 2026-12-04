@@ -20,6 +20,7 @@ async function getMaternityMedicalHistory(patientId, facilityId) {
 
   return {
     visits,
+    family: full.family || null,
     meta: {
       scope: 'maternity',
       visit_count: visits.length,

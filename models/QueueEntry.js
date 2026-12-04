@@ -10,6 +10,7 @@ module.exports = (sequelize, DataTypes) => {
     assigned_to: { type: DataTypes.CHAR(36) },
     pushed_by: { type: DataTypes.CHAR(36), allowNull: false },
     notes: { type: DataTypes.TEXT },
+    queue_kind: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'routed' },
     started_at: { type: DataTypes.DATE },
     completed_at: { type: DataTypes.DATE },
   }, {

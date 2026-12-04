@@ -21,6 +21,7 @@ const DEPARTMENT_LABELS = {
   doctor: "doctor's",
   pharmacy: 'pharmacy',
   lab: 'lab',
+  blood_room: 'blood room',
   sonar: 'sonar',
   billing: 'billing',
   transport: 'transport',
@@ -70,7 +71,14 @@ async function findActiveEntryForPatient(patientId, department, facilityId, tran
  * Skips duplicate visit+department rows; rejects if patient already queued in that department.
  * Emergency patients get position 0 (top of queue).
  */
-async function pushToQueue({ visit_id, department, priority = 'normal', pushed_by, notes = null }, transaction = null) {
+async function pushToQueue({
+  visit_id,
+  department,
+  priority = 'normal',
+  pushed_by,
+  notes = null,
+  queue_kind = 'routed',
+}, transaction = null) {
   const visit = await Visit.findByPk(visit_id, {
     include: [{ association: 'facility', attributes: ['id', 'type'] }],
     transaction,
@@ -134,6 +142,7 @@ async function pushToQueue({ visit_id, department, priority = 'normal', pushed_b
     position,
     pushed_by,
     notes,
+    queue_kind: queue_kind === 'lab_results' ? 'lab_results' : 'routed',
   }, { transaction });
 
   // Update visit's current department
@@ -252,15 +261,22 @@ async function startEntry(entryId, userId) {
 /**
  * Complete a queue entry and optionally push to next department.
  */
-async function completeEntry(entryId, { nextDepartment, nextPriority, notes, pushed_by }, transaction = null) {
+async function completeEntry(entryId, { nextDepartment, nextPriority, notes, pushed_by, nextQueueKind, skipVisitEnd }, transaction = null) {
   const t = transaction || await sequelize.transaction();
   try {
     const entry = await QueueEntry.findByPk(entryId, { transaction: t });
     if (!entry) throw new Error('Queue entry not found');
 
+    const completionNotes = !nextDepartment && notes
+      ? (entry.notes && !String(entry.notes).includes(notes)
+        ? `${entry.notes}\n${notes}`
+        : (notes || entry.notes))
+      : entry.notes;
+
     await entry.update({
       status: 'completed',
       completed_at: new Date(),
+      ...(completionNotes != null ? { notes: completionNotes } : {}),
     }, { transaction: t });
 
     const visitForCharge = await Visit.findByPk(entry.visit_id, { transaction: t });
@@ -287,8 +303,9 @@ async function completeEntry(entryId, { nextDepartment, nextPriority, notes, pus
         priority: nextPriority || 'normal',
         pushed_by,
         notes,
+        queue_kind: nextQueueKind || 'routed',
       }, t);
-    } else if (pushed_by) {
+    } else if (pushed_by && !skipVisitEnd) {
       const visit = await Visit.findByPk(entry.visit_id, { transaction: t });
       if (visit) {
         const clinicBillingService = require('./clinicBillingService');
@@ -311,7 +328,7 @@ async function completeEntry(entryId, { nextDepartment, nextPriority, notes, pus
         },
         transaction: t,
       });
-      if (remainingActive === 0 && visitForSync.current_department) {
+      if (remainingActive === 0 && visitForSync.current_department && !skipVisitEnd) {
         await visitForSync.update(
           { current_department: null, current_queue_position: null },
           { transaction: t }
@@ -373,6 +390,16 @@ async function releaseEntry(entryId, userId) {
   return entry;
 }
 
+async function setQueueKind(entryId, queueKind, transaction = null) {
+  const entry = await QueueEntry.findByPk(entryId, { transaction });
+  if (!entry) return null;
+  await entry.update(
+    { queue_kind: queueKind === 'lab_results' ? 'lab_results' : 'routed' },
+    { transaction }
+  );
+  return entry;
+}
+
 /**
  * Get queue stats for a department.
  */
@@ -399,5 +426,6 @@ module.exports = {
   completeEntry,
   skipEntry,
   releaseEntry,
+  setQueueKind,
   getQueueStats,
 };

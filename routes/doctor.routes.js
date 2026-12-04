@@ -59,6 +59,12 @@ router.post(
   doctorController.clinicTransferBookingRoom
 );
 router.post(
+  '/clinic/blood-room',
+  authorize('consultation', 'create'),
+  auditMiddleware('consultation'),
+  doctorController.clinicSendToBloodRoom
+);
+router.post(
   '/clinic/emergency-unit',
   authorize('consultation', 'create'),
   auditMiddleware('consultation'),

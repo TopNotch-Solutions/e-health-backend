@@ -419,7 +419,11 @@ async function admitToWard({
 
     await queueService.completeEntry(
       queueEntryId,
-      { pushed_by: user.id, notes: `Admitted to ${WARD_TYPE_LABELS[wardType]}` },
+      {
+        pushed_by: user.id,
+        notes: `Admitted to ${WARD_TYPE_LABELS[wardType]}`,
+        skipVisitEnd: true,
+      },
       t
     );
 
@@ -448,6 +452,94 @@ async function admitToWard({
     }
 
     return { admission, bed, transport_request: transportReq };
+  } catch (err) {
+    if (!t.finished) await t.rollback();
+    throw err;
+  }
+}
+
+async function routeToHospitalDoctor({
+  visitId,
+  queueEntryId,
+  notes,
+  user,
+}) {
+  const { entry, department } = await loadQueueEntryForUser(queueEntryId, user);
+  if (entry.visit_id !== visitId) throw httpError('Invalid queue entry for this visit', 400);
+  await assertActiveSession(entry, user.id);
+
+  if (department !== 'hospital_emergency_unit') {
+    throw httpError('Only the Emergency Unit can send patients to the hospital doctor', 400);
+  }
+
+  const hospitalVitals = await loadHospitalVitals(visitId);
+  const profile = vitalsProfileForDepartment(entry.department);
+  try {
+    assertVitalsForProfile(hospitalVitals, profile);
+  } catch (err) {
+    throw httpError(err.message, err.statusCode || 400);
+  }
+
+  const visit = await Visit.findByPk(visitId, {
+    include: [{ model: Patient, as: 'patient', attributes: ['id', 'is_emergency'] }],
+  });
+  if (!visit) throw httpError('Visit not found', 404);
+
+  const t = await sequelize.transaction();
+  try {
+    await Consultation.create({
+      id: uuidv4(),
+      visit_id: visitId,
+      doctor_id: user.id,
+      diagnosis: 'Emergency Unit triage — referred to hospital doctor',
+      notes: [
+        notes?.trim(),
+        formatVitalsSummary(hospitalVitals, profile),
+      ].filter(Boolean).join('\n'),
+      actions_taken: {
+        hospital_outpatient_disposition: 'hospital_doctor',
+      },
+    }, { transaction: t });
+
+    const result = await queueService.completeEntry(
+      queueEntryId,
+      {
+        nextDepartment: 'doctor',
+        nextPriority:
+          visit.patient?.is_emergency || visit.visit_type === 'emergency'
+            ? 'emergency'
+            : 'normal',
+        pushed_by: user.id,
+        notes: notes?.trim() || 'Sent from Emergency Unit',
+      },
+      t
+    );
+
+    await t.commit();
+
+    try {
+      const io = getIO();
+      const erEntries = await queueService.getQueue(department, user.facility_id);
+      io.to(`room:${department}`).emit('queue:refresh', { department, entries: erEntries });
+      io.to(`room:${department}`).emit('queue:patient_moved', {
+        entryId: queueEntryId,
+        status: 'completed',
+        department,
+      });
+      if (result.nextEntry) {
+        io.to('room:doctor').emit('queue:new_patient', {
+          queueEntry: result.nextEntry,
+          patient: visit.patient,
+          visit: { id: visit.id, visit_number: visit.visit_number, visit_type: visit.visit_type },
+        });
+        const doctorEntries = await queueService.getQueue('doctor', user.facility_id);
+        io.to('room:doctor').emit('queue:refresh', { department: 'doctor', entries: doctorEntries });
+      }
+    } catch (e) {
+      /* ignore */
+    }
+
+    return { nextEntry: result.nextEntry };
   } catch (err) {
     if (!t.finished) await t.rollback();
     throw err;
@@ -534,5 +626,6 @@ module.exports = {
   startSession,
   saveVitals,
   admitToWard,
+  routeToHospitalDoctor,
   dischargePatient,
 };

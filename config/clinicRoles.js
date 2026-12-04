@@ -24,6 +24,7 @@ const HOSPITAL_ROLE_SLUGS = [
   ROLES.PHARMACY_SUPERVISOR,
   ROLES.LAB_TECHNICIAN,
   ROLES.LABORATORY_SUPERVISOR,
+  ROLES.BLOOD_ROOM,
   ROLES.RADIOLOGIST,
   ROLES.RADIOLOGIST_SUPERVISOR,
   ROLES.WARD_SUPERVISOR,
@@ -73,6 +74,7 @@ const CLINIC_ONLY_ROLE_SLUGS = [
   ROLES.BOOKING_ROOM,
   ROLES.ART_NURSE,
   ROLES.DERMATOLOGIST,
+  ROLES.BLOOD_ROOM,
 ];
 
 const CLINIC_ROLE_SLUGS = [
@@ -111,6 +113,7 @@ const AUTHORIZED_CLINIC_ROLES = {
   [ROLES.PHARMACY_SUPERVISOR]: 'Pharmacy Supervisor',
   [ROLES.BILLING_CLERK]: 'Billing Clerk',
   [ROLES.REVENUE_OFFICER]: 'Revenue Officer',
+  [ROLES.BLOOD_ROOM]: 'Blood Room',
 };
 
 /** Hospital / health center role display labels (includes maternity). */
@@ -124,6 +127,7 @@ const HOSPITAL_ROLE_LABELS = {
   [ROLES.PHARMACY_SUPERVISOR]: 'Pharmacy Supervisor',
   [ROLES.LAB_TECHNICIAN]: 'Lab Technician',
   [ROLES.LABORATORY_SUPERVISOR]: 'Laboratory Supervisor',
+  [ROLES.BLOOD_ROOM]: 'Blood Room',
   [ROLES.RADIOLOGIST]: 'Radiologist',
   [ROLES.RADIOLOGIST_SUPERVISOR]: 'Radiologist Supervisor',
   [ROLES.WARD_SUPERVISOR]: 'Ward Supervisor',

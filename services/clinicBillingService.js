@@ -1,5 +1,5 @@
 const { Op } = require('sequelize');
-const { Facility, Visit, Patient, Bill, QueueEntry } = require('../models');
+const { Facility, Visit, Patient, Bill, QueueEntry, Admission } = require('../models');
 const { isClinicFacility, isHospitalFacility } = require('../config/clinicRoles');
 const billingChargeService = require('./billingChargeService');
 const queueService = require('./queueService');
@@ -56,6 +56,17 @@ async function routePrivatePatientToBilling({
   const resolvedFacilityId = facilityId || visit.facility_id;
   if (!(await isBillableFacilityId(resolvedFacilityId, transaction))) {
     return { routed: false, reason: 'not_billable_facility' };
+  }
+
+  const activeAdmission = await Admission.findOne({
+    where: {
+      visit_id: visitId,
+      status: { [Op.in]: ['admitted', 'pending_arrival'] },
+    },
+    transaction,
+  });
+  if (activeAdmission) {
+    return { routed: false, reason: 'active_admission' };
   }
 
   if (visit.patient?.payment_type !== 'private') {
@@ -136,6 +147,7 @@ async function applyVisitEndState({ visitId, facilityId, userId, transaction, no
     routed.reason === 'clinical_queues_active'
     || routed.reason === 'already_in_billing'
     || routed.reason === 'billing_department_inactive'
+    || routed.reason === 'active_admission'
   ) {
     return {
       routedToBilling: routed.reason === 'already_in_billing',

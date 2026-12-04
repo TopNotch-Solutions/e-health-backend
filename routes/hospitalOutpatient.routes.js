@@ -12,6 +12,7 @@ router.get('/queue/:queueEntryId/transfer', authorize('queue', 'read'), controll
 router.get('/queue/:queueEntryId/workspace', authorize('queue', 'read'), controller.getWorkspace);
 router.post('/session/start', authorize('queue', 'update'), controller.startSession);
 router.post('/vitals', authorize('vitals', 'create'), controller.saveVitals);
+router.post('/route-doctor', authorize('queue', 'update'), controller.routeToHospitalDoctor);
 router.post('/admit', authorize('admission', 'create'), controller.admitToWard);
 router.post('/discharge', authorize('consultation', 'create'), controller.dischargePatient);
 router.post('/confirm-receipt', authorize('referral', 'update'), transferController.confirmReceipt);

@@ -7,7 +7,7 @@ const { success, created, error } = require('../utils/response');
 const queueService = require('../services/queueService');
 const notificationService = require('../services/notificationService');
 const { getIO } = require('../socket');
-const { LAB_TEST_CATALOG } = require('../constants/labTests');
+const { catalogWithCosts } = require('../constants/labTests');
 
 const ACTIVE_LAB_STATUSES = ['pending_sample', 'sample_collected', 'processing'];
 
@@ -25,7 +25,7 @@ const labInclude = [
 ];
 
 exports.getTestCatalog = async (req, res) => {
-  return success(res, LAB_TEST_CATALOG);
+  return success(res, catalogWithCosts());
 };
 
 exports.getQueue = async (req, res) => {

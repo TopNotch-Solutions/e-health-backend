@@ -76,13 +76,15 @@ async function addCharge({
   description,
   amount,
   referenceId,
+  allowZero = false,
   transaction,
 }) {
   const visit = await loadVisitWithPatient(visitId, transaction);
   if (!visit || !isPrivatePatient(visit.patient)) return null;
 
   const chargeAmount = money(amount);
-  if (chargeAmount <= 0) return null;
+  if (chargeAmount < 0) return null;
+  if (chargeAmount === 0 && !allowZero) return null;
 
   const bill = await getOrCreateBill(visit, transaction);
   const refKey = normalizeReferenceId(referenceId);
@@ -262,6 +264,28 @@ async function chargeWardStay(visitId, admission, facilityId, transaction) {
   });
 }
 
+async function chargeBloodRoomTests(visitId, bloodOrder, facilityId, transaction) {
+  const tests = Array.isArray(bloodOrder?.tests) ? bloodOrder.tests : [];
+  if (!tests.length) return null;
+
+  const amount = money(tests.reduce((sum, test) => sum + (Number(test.cost) || 0), 0));
+  const names = tests.map((t) => t.name || t.id).filter(Boolean);
+  const description = names.length <= 2
+    ? `Blood Room: ${names.join(', ') || 'laboratory tests'}`
+    : `Blood Room: ${names.slice(0, 2).join(', ')} +${names.length - 2} more`;
+
+  return addCharge({
+    visitId,
+    facilityId,
+    category: 'lab',
+    description,
+    amount,
+    referenceId: bloodOrder.id,
+    allowZero: true,
+    transaction,
+  });
+}
+
 async function finalizeBillForDischarge(visitId, facilityId, transaction) {
   const visit = await loadVisitWithPatient(visitId, transaction);
   if (!visit || !isPrivatePatient(visit.patient)) return null;
@@ -294,6 +318,7 @@ module.exports = {
   chargePrescriptionItems,
   chargeSonarFee,
   chargeWardStay,
+  chargeBloodRoomTests,
   finalizeBillForDischarge,
   getOrCreateBill,
 };

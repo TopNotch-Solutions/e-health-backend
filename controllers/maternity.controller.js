@@ -17,6 +17,7 @@ const queueService = require('../services/queueService');
 const maternityBillingService = require('../services/maternityBillingService');
 const maternityAncService = require('../services/maternityAncService');
 const maternityMedicalHistoryService = require('../services/maternityMedicalHistoryService');
+const maternityNewbornService = require('../services/maternityNewbornService');
 const { listStateHospitalFacilities } = require('../services/stateHospitalFacilityService');
 const visitService = require('../services/visitService');
 const { generatePatientNumber, generateVisitNumber } = require('../utils/idGenerator');
@@ -34,6 +35,8 @@ const {
 const { getIO } = require('../socket');
 const {
   MATERNITY_DEPARTMENTS,
+  ROLE_TO_DEPARTMENT,
+  NEWBORN_REGISTER_DEPARTMENTS,
   FRONT_OFFICE_ROUTING,
   ANW_ROUTING,
   PNW_ROUTING,
@@ -112,6 +115,7 @@ exports.getConfig = (req, res) => {
     pnw_routing: PNW_ROUTING,
     icu_routing: ICU_ROUTING,
     mode_of_arrival_options: MODE_OF_ARRIVAL_OPTIONS,
+    newborn_register_departments: NEWBORN_REGISTER_DEPARTMENTS,
   });
 };
 
@@ -983,6 +987,50 @@ exports.getNicuRecords = async (req, res) => {
   }
 };
 
+exports.getMaternityFamily = async (req, res) => {
+  try {
+    const family = await maternityNewbornService.getFamilyForPatient(req.params.patientId);
+    return success(res, family);
+  } catch (err) {
+    return error(res, err.message || 'Failed to load maternity family', err.statusCode || 500);
+  }
+};
+
+exports.registerMaternityNewborn = async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const { visit_id, queue_entry_id } = req.body || {};
+    const userId = req.user.id;
+    const department = ROLE_TO_DEPARTMENT[req.user.role];
+
+    if (!maternityNewbornService.NEWBORN_REGISTER_DEPARTMENTS.has(department)) {
+      await t.rollback();
+      return error(res, 'Your role cannot register a newborn', 403);
+    }
+
+    const check = await assertActiveEntry(queue_entry_id, visit_id, department, userId, t);
+    if (check.err) {
+      await t.rollback();
+      return error(res, check.err, check.status);
+    }
+
+    const result = await maternityNewbornService.registerLinkedNewborn({
+      visitId: visit_id,
+      department,
+      userId,
+      payload: req.body || {},
+      transaction: t,
+    });
+
+    await t.commit();
+    const babyName = result.newborn?.child?.name || 'Newborn';
+    return created(res, result, `${babyName} registered and linked to the mother`);
+  } catch (err) {
+    if (!t.finished) await t.rollback();
+    return error(res, err.message || 'Failed to register newborn', err.statusCode || 500);
+  }
+};
+
 exports.registerNewborn = async (req, res) => {
   const t = await sequelize.transaction();
   try {
@@ -1002,41 +1050,14 @@ exports.registerNewborn = async (req, res) => {
       return error(res, check.err, check.status);
     }
 
-    if (!date_time_of_birth || !sex) {
-      await t.rollback();
-      return error(res, 'Date/time of birth and sex are required', 400);
-    }
-
-    const visit = await Visit.findByPk(visit_id, { transaction: t });
-    if (!visit) {
-      await t.rollback();
-      return error(res, 'Visit not found', 404);
-    }
-
-    const childPatient = await Patient.create({
-      id: uuidv4(),
-      patient_number: generatePatientNumber(),
-      category: 'known',
-      payment_type: 'state',
-      first_name: name?.trim() || 'Newborn',
-      last_name: `of ${visit.patient_id}`,
-      sex,
-      date_of_birth: new Date(date_time_of_birth).toISOString().slice(0, 10),
-    }, { transaction: t });
-
-    const record = await MaternityNicuRecord.create({
-      id: uuidv4(),
-      mother_patient_id: visit.patient_id,
-      mother_visit_id: visit_id,
-      child_patient_id: childPatient.id,
-      date_time_of_birth: new Date(date_time_of_birth),
-      sex,
-      name: name?.trim() || null,
-      gestation_weeks: gestation_weeks ? parseInt(gestation_weeks, 10) : null,
-      clinical_status: clinical_status || null,
-      apgar_matrix: apgar_matrix || null,
-      recorded_by: userId,
-    }, { transaction: t });
+    const result = await maternityNewbornService.registerLinkedNewborn({
+      visitId: visit_id,
+      department: MATERNITY_DEPARTMENTS.NICU,
+      userId,
+      payload: { date_time_of_birth, sex, name, gestation_weeks },
+      nicuClinical: { clinical_status, apgar_matrix },
+      transaction: t,
+    });
 
     await queueService.completeEntry(check.entry.id, {
       nextDepartment: null,
@@ -1047,9 +1068,13 @@ exports.registerNewborn = async (req, res) => {
     await t.commit();
     await emitQueueRefresh(MATERNITY_DEPARTMENTS.NICU, facilityId);
 
-    return created(res, { record, child_patient: childPatient }, 'Newborn registered and linked to mother');
+    return created(res, {
+      record: result.nicu_record,
+      newborn: result.newborn,
+      child_patient: result.child_patient,
+    }, 'Newborn registered and linked to mother');
   } catch (err) {
     if (!t.finished) await t.rollback();
-    return error(res, err.message || 'Failed to register newborn', 500);
+    return error(res, err.message || 'Failed to register newborn', err.statusCode || 500);
   }
 };

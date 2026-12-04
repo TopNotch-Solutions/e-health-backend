@@ -2,6 +2,7 @@ const CLINIC_DOCTOR_DEPARTMENT = 'master_doctor';
 
 const CLINIC_DISPOSITIONS = [
   { value: 'pharmacy', label: 'Pharmacy' },
+  { value: 'blood_room', label: 'Blood Room (collection & laboratory)' },
   { value: 'follow_up', label: 'Follow-up appointment' },
   { value: 'booking_room', label: 'Booking Room' },
   { value: 'emergency_unit', label: 'Emergency Unit' },

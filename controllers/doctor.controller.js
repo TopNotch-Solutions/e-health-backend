@@ -2,7 +2,7 @@ const { Op } = require('sequelize');
 const { v4: uuidv4 } = require('uuid');
 const {
   Consultation, Prescription, PrescriptionItem, Visit, Patient, QueueEntry,
-  LabRequest, SonarRequest, Admission, Bed, Ward, TransportRequest,
+  SonarRequest, Admission, Bed, Ward, TransportRequest,
   PharmacyInventory, Bill, BillItem,
   Referral, sequelize,
 } = require('../models');
@@ -26,6 +26,8 @@ const {
 const { finalizeOutpatientDischarge } = require('../services/visitDischargeService');
 const { applyClinicalTransferPlan } = require('../services/clinicHospitalTransferService');
 const { validateDiagnosis, CLINIC_DOCTOR_DEPARTMENT } = require('../config/clinicDoctorRouting');
+const bloodRoomService = require('../services/bloodRoomService');
+const { BLOOD_ROOM_DEPARTMENT } = require('../config/bloodRoom');
 const {
   resolveDischargeDiagnosis,
   buildRefusalDischargeNotes,
@@ -33,6 +35,33 @@ const {
 } = require('../config/dischargeDocumentation');
 
 const CONSULTATION_QUEUE_DEPARTMENTS = ['doctor', CLINIC_DOCTOR_DEPARTMENT];
+
+function parseConsultationActions(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function mergeConsultationActions(existingRaw, incomingRaw) {
+  const existing = parseConsultationActions(existingRaw);
+  const incoming = parseConsultationActions(incomingRaw);
+  if (!incoming) return existingRaw;
+  if (!existing) return incoming;
+  return {
+    ...existing,
+    ...incoming,
+    ...(existing.hospital_outpatient_disposition && !incoming.hospital_outpatient_disposition
+      ? { hospital_outpatient_disposition: existing.hospital_outpatient_disposition }
+      : {}),
+  };
+}
 
 // Create consultation
 exports.createConsultation = async (req, res) => {
@@ -70,7 +99,9 @@ exports.updateConsultation = async (req, res) => {
     await consultation.update({
       ...(diagnosis !== undefined ? { diagnosis } : {}),
       ...(notes !== undefined ? { notes } : {}),
-      ...(actions_taken !== undefined ? { actions_taken } : {}),
+      ...(actions_taken !== undefined
+        ? { actions_taken: mergeConsultationActions(consultation.actions_taken, actions_taken) }
+        : {}),
     });
 
     return success(res, consultation, 'Consultation updated');
@@ -435,25 +466,18 @@ exports.createLabOrder = async (req, res) => {
 
     const emergency =
       Boolean(is_emergency) || Boolean(visit.patient?.is_emergency);
-    const testLabels = tests.map((x) => x.name || x.id).filter(Boolean);
-    const test_type =
-      testLabels.length <= 2
-        ? testLabels.join(', ')
-        : `${testLabels.slice(0, 2).join(', ')} +${testLabels.length - 2} more`;
 
-    const labRequest = await LabRequest.create(
-      {
-        id: uuidv4(),
-        visit_id,
-        requested_by: req.user.id,
-        test_type: test_type || 'Laboratory panel',
-        clinical_notes: clinical_notes || null,
-        tests,
-        is_emergency: emergency,
-        status: 'pending_sample',
-      },
-      { transaction: t }
-    );
+    const { order: bloodOrder } = await bloodRoomService.createOrder({
+      visitId: visit_id,
+      requestedBy: req.user.id,
+      tests,
+      clinicalNotes: clinical_notes || null,
+      isEmergency: emergency,
+      consultationId: consultation_id || null,
+      transaction: t,
+    });
+    const labRequest = bloodOrder;
+    const test_type = bloodRoomService.orderQueueNotes(bloodOrder);
 
     let queueResult = { completedEntry: null, nextEntry: null };
 
@@ -462,16 +486,17 @@ exports.createLabOrder = async (req, res) => {
       if (
         doctorEntry &&
         doctorEntry.visit_id === visit_id &&
-        doctorEntry.department === 'doctor' &&
+        CONSULTATION_QUEUE_DEPARTMENTS.includes(doctorEntry.department) &&
         ['waiting', 'in_progress'].includes(doctorEntry.status)
       ) {
         queueResult = await queueService.completeEntry(
           queue_entry_id,
           {
-            nextDepartment: 'lab',
+            nextDepartment: BLOOD_ROOM_DEPARTMENT,
             nextPriority: emergency ? 'emergency' : 'normal',
-            notes: `Laboratory: ${test_type}`,
+            notes: test_type,
             pushed_by: req.user.id,
+            nextQueueKind: 'routed',
           },
           t
         );
@@ -479,10 +504,11 @@ exports.createLabOrder = async (req, res) => {
         queueResult.nextEntry = await queueService.pushToQueue(
           {
             visit_id,
-            department: 'lab',
+            department: BLOOD_ROOM_DEPARTMENT,
             priority: emergency ? 'emergency' : 'normal',
             pushed_by: req.user.id,
-            notes: `Laboratory: ${test_type}`,
+            notes: test_type,
+            queue_kind: 'routed',
           },
           t
         );
@@ -491,17 +517,18 @@ exports.createLabOrder = async (req, res) => {
       queueResult.nextEntry = await queueService.pushToQueue(
         {
           visit_id,
-          department: 'lab',
+          department: BLOOD_ROOM_DEPARTMENT,
           priority: emergency ? 'emergency' : 'normal',
           pushed_by: req.user.id,
-          notes: `Laboratory: ${test_type}`,
+          notes: test_type,
+          queue_kind: 'routed',
         },
         t
       );
     }
 
     if (queueResult.nextEntry) {
-      await labRequest.update({ queue_entry_id: queueResult.nextEntry.id }, { transaction: t });
+      await bloodOrder.update({ queue_entry_id: queueResult.nextEntry.id }, { transaction: t });
     }
 
     let prescription = null;
@@ -553,15 +580,19 @@ exports.createLabOrder = async (req, res) => {
         io.to('room:doctor').emit('queue:refresh', { department: 'doctor', entries: doctorEntries });
       }
       if (queueResult.nextEntry) {
-        io.to('room:lab_technician').emit('queue:new_patient', {
+        io.to(`room:${BLOOD_ROOM_DEPARTMENT}`).emit('queue:new_patient', {
           queueEntry: queueResult.nextEntry,
-          labRequest,
+          bloodOrder: labRequest,
         });
-        const labQueue = await LabRequest.findAll({
-          where: { status: { [Op.in]: ['pending_sample', 'sample_collected', 'processing'] } },
-          include: [{ association: 'visit', where: { facility_id: req.user.facility_id }, attributes: ['id'] }],
-        });
-        io.to('room:lab_technician').emit('queue:refresh', { department: 'lab', entries: labQueue });
+        io.to(`room:${BLOOD_ROOM_DEPARTMENT}`).emit('queue:refresh', { department: BLOOD_ROOM_DEPARTMENT });
+        const completedDept = queueResult.completedEntry?.department;
+        if (completedDept === CLINIC_DOCTOR_DEPARTMENT) {
+          io.to(`room:${CLINIC_DOCTOR_DEPARTMENT}`).emit('queue:patient_moved', {
+            entryId: queueResult.completedEntry.id,
+            status: 'completed',
+            department: CLINIC_DOCTOR_DEPARTMENT,
+          });
+        }
       }
       if (lowStockAlerts.length > 0) {
         notificationService.emitStockAlert({
@@ -793,7 +824,7 @@ exports.completeConsultationRouting = async (req, res) => {
       if (!t.finished) await t.rollback();
       return error(
         res,
-        'Add at least one prescription, laboratory test, or ultrasound referral before completing',
+        'Add at least one prescription, Blood Room test, or ultrasound referral before completing',
         400
       );
     }
@@ -824,26 +855,18 @@ exports.completeConsultationRouting = async (req, res) => {
     const queuePriority = emergency ? 'emergency' : 'normal';
 
     let labRequest = null;
+    let bloodOrder = null;
     if (hasLab) {
-      const testLabels = tests.map((x) => x.name || x.id).filter(Boolean);
-      const test_type =
-        testLabels.length <= 2
-          ? testLabels.join(', ')
-          : `${testLabels.slice(0, 2).join(', ')} +${testLabels.length - 2} more`;
-
-      labRequest = await LabRequest.create(
-        {
-          id: uuidv4(),
-          visit_id,
-          requested_by: req.user.id,
-          test_type: test_type || 'Laboratory panel',
-          clinical_notes: lab_clinical_notes || null,
-          tests,
-          is_emergency: emergency,
-          status: 'pending_sample',
-        },
-        { transaction: t }
-      );
+      const createdBlood = await bloodRoomService.createOrder({
+        visitId: visit_id,
+        requestedBy: req.user.id,
+        tests,
+        clinicalNotes: lab_clinical_notes || null,
+        isEmergency: emergency,
+        consultationId: consultation_id,
+        transaction: t,
+      });
+      bloodOrder = createdBlood.order;
     }
 
     let sonarRequest = null;
@@ -911,9 +934,9 @@ exports.completeConsultationRouting = async (req, res) => {
         : null;
 
     const routePharmacy = hasPrescription && !prescriptionAllOutOfStock;
-    const primaryDepartment = hasLab ? 'lab' : hasSonar ? 'sonar' : (routePharmacy ? 'pharmacy' : null);
+    const primaryDepartment = hasLab ? BLOOD_ROOM_DEPARTMENT : hasSonar ? 'sonar' : (routePharmacy ? 'pharmacy' : null);
     const primaryNotes = hasLab
-      ? `Laboratory: ${labRequest.test_type}`
+      ? bloodRoomService.orderQueueNotes(bloodOrder)
       : hasSonar
         ? `Ultrasound: ${scan_type.trim()}`
         : (prescriptionAllOutOfStock ? 'All medications out of stock — pharmacy skipped' : lowStockNote);
@@ -930,6 +953,7 @@ exports.completeConsultationRouting = async (req, res) => {
               nextPriority: queuePriority,
               notes: primaryNotes,
               pushed_by: req.user.id,
+              nextQueueKind: hasLab ? 'routed' : 'routed',
             },
             t
           );
@@ -951,6 +975,7 @@ exports.completeConsultationRouting = async (req, res) => {
             priority: queuePriority,
             pushed_by: req.user.id,
             notes: primaryNotes,
+            queue_kind: hasLab ? 'routed' : 'routed',
           },
           t
         );
@@ -962,8 +987,8 @@ exports.completeConsultationRouting = async (req, res) => {
       return error(res, msg, status);
     }
 
-    if (labRequest && queueResult.nextEntry?.id) {
-      await labRequest.update({ queue_entry_id: queueResult.nextEntry.id }, { transaction: t });
+    if (bloodOrder && queueResult.nextEntry?.id && primaryDepartment === BLOOD_ROOM_DEPARTMENT) {
+      await bloodOrder.update({ queue_entry_id: queueResult.nextEntry.id }, { transaction: t });
     }
     if (sonarRequest && primaryDepartment === 'sonar' && queueResult.nextEntry?.id) {
       await sonarRequest.update({ queue_entry_id: queueResult.nextEntry.id }, { transaction: t });
@@ -971,7 +996,7 @@ exports.completeConsultationRouting = async (req, res) => {
 
     const extraQueues = [];
 
-    async function pushExtra(department, notes) {
+    async function pushExtra(department, notes, queueKind) {
       const entry = await queueService.pushToQueue(
         {
           visit_id,
@@ -979,6 +1004,7 @@ exports.completeConsultationRouting = async (req, res) => {
           priority: queuePriority,
           pushed_by: req.user.id,
           notes,
+          queue_kind: queueKind || 'routed',
         },
         t
       );
@@ -996,6 +1022,15 @@ exports.completeConsultationRouting = async (req, res) => {
     if (routePharmacy && primaryDepartment !== 'pharmacy') {
       const pharmacyNotes = [lowStockNote, 'Queued with consultation routing'].filter(Boolean).join(' · ');
       await pushExtra('pharmacy', pharmacyNotes || null);
+    }
+
+    if (hasLab && bloodOrder && !bloodOrder.queue_entry_id) {
+      const bloodEntry = await pushExtra(
+        BLOOD_ROOM_DEPARTMENT,
+        bloodRoomService.orderQueueNotes(bloodOrder),
+        'routed'
+      );
+      await bloodOrder.update({ queue_entry_id: bloodEntry.id }, { transaction: t });
     }
 
     let visitEnd = null;
@@ -1024,12 +1059,12 @@ exports.completeConsultationRouting = async (req, res) => {
       }
 
       if (queueResult.nextEntry) {
-        if (primaryDepartment === 'lab') {
-          io.to('room:lab_technician').emit('queue:new_patient', {
+        if (primaryDepartment === BLOOD_ROOM_DEPARTMENT) {
+          io.to(`room:${BLOOD_ROOM_DEPARTMENT}`).emit('queue:new_patient', {
             queueEntry: queueResult.nextEntry,
-            labRequest,
+            bloodOrder,
           });
-          io.to('room:lab_technician').emit('queue:refresh', { department: 'lab' });
+          io.to(`room:${BLOOD_ROOM_DEPARTMENT}`).emit('queue:refresh', { department: BLOOD_ROOM_DEPARTMENT });
         } else if (primaryDepartment === 'sonar') {
           io.to('room:radiologist').emit('queue:new_patient', {
             queueEntry: queueResult.nextEntry,
@@ -1043,7 +1078,10 @@ exports.completeConsultationRouting = async (req, res) => {
       }
 
       for (const { department, entry } of extraQueues) {
-        if (department === 'sonar') {
+        if (department === BLOOD_ROOM_DEPARTMENT) {
+          io.to(`room:${BLOOD_ROOM_DEPARTMENT}`).emit('queue:new_patient', { queueEntry: entry, bloodOrder });
+          io.to(`room:${BLOOD_ROOM_DEPARTMENT}`).emit('queue:refresh', { department: BLOOD_ROOM_DEPARTMENT });
+        } else if (department === 'sonar') {
           io.to('room:radiologist').emit('queue:new_patient', { queueEntry: entry, sonarRequest });
           io.to('room:radiologist').emit('queue:refresh', { department: 'sonar' });
         } else if (department === 'pharmacy') {
@@ -1073,7 +1111,7 @@ exports.completeConsultationRouting = async (req, res) => {
 
     const destinations = [];
     if (routePharmacy) destinations.push('pharmacy');
-    if (hasLab) destinations.push('laboratory');
+    if (hasLab) destinations.push('Blood Room');
     if (hasSonar) destinations.push('ultrasound');
     if (prescriptionAllOutOfStock && hasPrescription) {
       destinations.push('pharmacy skipped (out of stock)');
@@ -1083,6 +1121,7 @@ exports.completeConsultationRouting = async (req, res) => {
       res,
       {
         labRequest,
+        bloodOrder,
         sonarRequest,
         prescription,
         prescriptionItems,
@@ -1202,6 +1241,32 @@ exports.admitPatient = async (req, res) => {
       { current_department: 'ward' },
       { where: { id: visit_id }, transaction: t }
     );
+
+    await Consultation.create({
+      id: uuidv4(),
+      visit_id,
+      doctor_id: req.user.id,
+      diagnosis: `Admitted to ${bed.ward?.name || 'ward'}`,
+      notes: [
+        critical_notes && String(critical_notes).trim() ? String(critical_notes).trim() : null,
+        equipment_notes && String(equipment_notes).trim() ? String(equipment_notes).trim() : null,
+      ].filter(Boolean).join('\n') || null,
+      actions_taken: {
+        hospital_outpatient_disposition: 'admit',
+        ward_type: bed.ward?.ward_type || null,
+        bed_id,
+        admission_id: admission.id,
+      },
+    }, { transaction: t });
+
+    const doctorEntry = await queueService.findActiveEntryForVisit(visit_id, 'doctor', t);
+    if (doctorEntry) {
+      await queueService.completeEntry(
+        doctorEntry.id,
+        { pushed_by: req.user.id, notes: `Admitted to ${bed.ward?.name || 'ward'}`, skipVisitEnd: true },
+        t
+      );
+    }
 
     await t.commit();
 
@@ -1658,6 +1723,95 @@ exports.clinicScheduleFollowUp = async (req, res) => {
     if (!t.finished) await t.rollback();
     console.error('Clinic follow-up error:', err);
     return error(res, err.message || 'Failed to schedule follow-up', 500);
+  }
+};
+
+// Clinic doctor: send patient to Blood Room for collection and laboratory testing
+exports.clinicSendToBloodRoom = async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const {
+      visit_id,
+      queue_entry_id,
+      diagnosis,
+      notes,
+      tests,
+      lab_clinical_notes,
+      lab_is_emergency,
+    } = req.body;
+
+    if (!visit_id || !queue_entry_id) {
+      if (!t.finished) await t.rollback();
+      return error(res, 'visit_id and queue_entry_id are required', 400);
+    }
+    if (!Array.isArray(tests) || tests.length === 0) {
+      if (!t.finished) await t.rollback();
+      return error(res, 'Select at least one Blood Room test', 400);
+    }
+
+    const diagnosisError = validateDiagnosis(diagnosis);
+    if (diagnosisError) {
+      if (!t.finished) await t.rollback();
+      return error(res, diagnosisError, 400);
+    }
+
+    const consultation = await upsertClinicConsultation({
+      visit_id,
+      doctor_id: req.user.id,
+      diagnosis,
+      notes,
+      actions_taken: JSON.stringify({ clinic_disposition: 'blood_room' }),
+      transaction: t,
+    });
+
+    const doctorEntry = await resolveClinicDoctorQueueEntry({ visit_id, queue_entry_id, transaction: t });
+    const { order, queueResult } = await bloodRoomService.createOrderAndRoute({
+      visitId: visit_id,
+      requestedBy: req.user.id,
+      tests,
+      clinicalNotes: lab_clinical_notes || notes || null,
+      isEmergency: Boolean(lab_is_emergency),
+      consultationId: consultation.id,
+      doctorEntry,
+      pushedBy: req.user.id,
+      transaction: t,
+    });
+
+    await t.commit();
+
+    try {
+      const io = getIO();
+      emitClinicDoctorQueueEvents({
+        io,
+        queueResult,
+        nextDepartment: BLOOD_ROOM_DEPARTMENT,
+      });
+      emitDoctorActivity({
+        visitId: visit_id,
+        consultationId: consultation.id,
+        doctorId: req.user.id,
+        action: 'clinic_blood_room',
+      });
+    } catch (emitErr) {
+      console.error('Clinic Blood Room socket emit error:', emitErr.message);
+    }
+
+    return created(
+      res,
+      {
+        consultation,
+        bloodOrder: order,
+        queueEntry: queueResult.nextEntry,
+        queueCompleted: Boolean(queueResult.completedEntry),
+      },
+      'Patient sent to Blood Room'
+    );
+  } catch (err) {
+    if (!t.finished) await t.rollback();
+    console.error('Clinic Blood Room transfer error:', err);
+    const message = err.message || 'Failed to send patient to Blood Room';
+    const status = err.statusCode || (message.includes('already in the') ? 409 : 500);
+    return error(res, message, status);
   }
 };
 

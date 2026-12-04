@@ -137,8 +137,19 @@ const LAB_TEST_CATALOG = [
 
 function flattenCatalog() {
   return LAB_TEST_CATALOG.flatMap((g) =>
-    g.tests.map((t) => ({ ...t, category: g.category }))
+    g.tests.map((t) => ({ ...t, category: g.category, cost: t.cost == null ? 0 : Number(t.cost) }))
   );
 }
 
-module.exports = { LAB_TEST_CATALOG, flattenCatalog };
+function catalogWithCosts(catalog = LAB_TEST_CATALOG) {
+  return catalog.map((g) => ({
+    ...g,
+    tests: g.tests.map((t) => ({ ...t, cost: t.cost == null ? 0 : Number(t.cost) })),
+  }));
+}
+
+function findCatalogTest(testId) {
+  return flattenCatalog().find((t) => t.id === testId) || null;
+}
+
+module.exports = { LAB_TEST_CATALOG, flattenCatalog, catalogWithCosts, findCatalogTest };

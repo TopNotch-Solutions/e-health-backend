@@ -22,6 +22,7 @@ const { validateIcuDailyRecord } = require('../config/icuWardValidation');
 const { validateSurgicalComplexArrivalRecord } = require('../config/surgicalComplexWardValidation');
 const { validateSpecializedInpatientDailyRecord } = require('../config/specializedInpatientWardValidation');
 const { validateAdultOutpatientDailyRecord } = require('../config/adultOutpatientWardValidation');
+const { dischargeAdmittedPatient } = require('../services/wardDischargeService');
 
 // Get all wards with bed summary
 exports.getAll = async (req, res) => {
@@ -520,8 +521,17 @@ exports.getStaffQueue = async (req, res) => {
   try {
     const roleName = req.user?.role?.name;
     const wardType = wardTypeForRole(roleName);
+    const typedDailyRoles = new Set([
+      'icu_ward_nurse',
+      'surgical_complex_nurse',
+      'specialized_inpatient_nurse',
+      'adult_outpatient_nurse',
+    ]);
+    const statuses = typedDailyRoles.has(roleName)
+      ? ['pending_arrival']
+      : ['pending_arrival', 'admitted'];
     const admissions = await Admission.findAll({
-      where: { status: 'pending_arrival' },
+      where: { status: { [Op.in]: statuses } },
       include: staffIncludesForFacility(req.user.facility_id, wardType),
     });
 
@@ -691,6 +701,28 @@ exports.confirmArrival = async (req, res) => {
       });
     }
     return error(res, err.message || 'Failed to confirm arrival', err.statusCode || 500);
+  }
+};
+
+exports.dischargeAdmittedPatient = async (req, res) => {
+  try {
+    const result = await dischargeAdmittedPatient({
+      admissionId: req.params.id,
+      facilityId: req.user.facility_id,
+      userId: req.user.id,
+      discharge_notes: req.body.discharge_notes || req.body.discharge_reason,
+    });
+    if (result.routedToBilling) {
+      return success(
+        res,
+        result,
+        'Patient discharged from the ward — sent to billing for payment'
+      );
+    }
+    return success(res, result, 'Patient discharged from the ward');
+  } catch (err) {
+    console.error('Ward discharge error:', err);
+    return error(res, err.message || 'Failed to discharge patient', err.statusCode || 500);
   }
 };
 
