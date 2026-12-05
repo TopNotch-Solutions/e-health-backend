@@ -117,12 +117,13 @@ app.post('/match', async (req, res) => {
 if (require.main === module) {
   app.listen(PORT, '127.0.0.1', async () => {
     const { matchSecret } = require('./matchProof');
-    const secretSource = process.env.FINGERPRINT_MATCH_SECRET
-      ? 'FINGERPRINT_MATCH_SECRET'
-      : (process.env.JWT_SECRET ? 'JWT_SECRET' : 'built-in-dev-default');
     console.log(`Fingerprint agent listening on http://127.0.0.1:${PORT}`);
     console.log(`Device: ${DEVICE_MODEL}`);
-    console.log(`Match proof secret: ${secretSource} (${matchSecret().length} chars)`);
+    try {
+      console.log(`Match proofs signed with JWT_SECRET (${matchSecret().length} chars)`);
+    } catch (err) {
+      console.error(`Match proofs unavailable: ${err.message}`);
+    }
     const status = await device.getStatusDetailed();
     console.log(JSON.stringify(status, null, 2));
     if (!status.available) {

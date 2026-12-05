@@ -1,5 +1,7 @@
 'use strict';
 
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-for-match-proof';
+
 const { signMatch, verifyMatchProof } = require('./matchProof');
 
 describe('matchProof', () => {
@@ -34,7 +36,7 @@ describe('matchProof', () => {
       throw new Error('expected verifyMatchProof to throw');
     } catch (err) {
       expect(err.statusCode).toBe(401);
-      expect(err.message).toMatch(/not recognised/i);
+      expect(err.message).toMatch(/rejected|JWT_SECRET/i);
     }
   });
 

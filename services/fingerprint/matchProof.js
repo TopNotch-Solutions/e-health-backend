@@ -4,13 +4,17 @@ const crypto = require('crypto');
 
 const MAX_AGE_MS = 2 * 60 * 1000;
 
+/** Shared with the API via JWT_SECRET — agent and server must use the same value. */
 function matchSecret() {
-  return (
-    process.env.FINGERPRINT_MATCH_SECRET
-    || process.env.FINGERPRINT_ENCRYPTION_KEY
-    || process.env.JWT_SECRET
-    || 'e-health-fingerprint-match-dev'
-  );
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    const err = new Error(
+      'JWT_SECRET is required for fingerprint match proofs on the agent and API server'
+    );
+    err.statusCode = 500;
+    throw err;
+  }
+  return secret;
 }
 
 function probeHash(templateBase64) {
@@ -46,7 +50,7 @@ function verifyMatchProof({ userId, templateBase64, matchToken, timestamp }) {
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     const err = new Error(
-      'Fingerprint match proof was rejected. Ensure FINGERPRINT_MATCH_SECRET (or JWT_SECRET) is identical on the fingerprint agent and the API server.'
+      'Fingerprint match proof was rejected. Ensure JWT_SECRET is identical on the fingerprint agent and the API server.'
     );
     err.statusCode = 401;
     throw err;

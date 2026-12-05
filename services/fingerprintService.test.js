@@ -1,5 +1,7 @@
 'use strict';
 
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-for-match-proof';
+
 jest.mock('../models', () => ({
   User: {
     unscoped: jest.fn(),
