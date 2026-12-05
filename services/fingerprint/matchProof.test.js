@@ -2,7 +2,11 @@
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-for-match-proof';
 
-const { signMatch, verifyMatchProof } = require('./matchProof');
+const { signMatch, verifyMatchProof, resetMatchSecretCache } = require('./matchProof');
+
+beforeEach(() => {
+  resetMatchSecretCache();
+});
 
 describe('matchProof', () => {
   const template = Buffer.alloc(512, 7).toString('base64');
@@ -41,7 +45,7 @@ describe('matchProof', () => {
   });
 
   test('rejects an expired proof', () => {
-    const timestamp = Date.now() - 3 * 60 * 1000;
+    const timestamp = Date.now() - 11 * 60 * 1000;
     const proof = signMatch({ userId, templateBase64: template, timestamp });
     try {
       verifyMatchProof({

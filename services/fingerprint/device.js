@@ -150,7 +150,10 @@ async function matchProbe({ probeBase64, candidates = [] }) {
     }
 
     if (!matchedId) {
-      const err = new Error('Fingerprint was not recognised');
+      const err = new Error(
+        `Fingerprint was not recognised against ${normalized.length} enrolled template(s). `
+        + 'Use the same finger that was enrolled, or re-enroll that user in admin.'
+      );
       err.statusCode = 401;
       throw err;
     }
@@ -164,7 +167,6 @@ async function matchProbe({ probeBase64, candidates = [] }) {
 
     return {
       matched: true,
-      user_id: matchedId,
       method,
       ...proof,
     };

@@ -8,6 +8,7 @@ const execFileAsync = promisify(execFile);
 const HIKVISION_HINTS = [
   /VID_0CBA/i,
   /VID_2BDF/i,
+  /VID_3151/i, // DS-K1F820-F composite HID (common on Win10/11)
   /Hikvision/i,
   /DS-K1F820/i,
 ];
