@@ -122,11 +122,14 @@ async function matchProbe({ probeBase64, candidates = [] }) {
 
     if (nativeAvailable()) {
       for (const candidate of normalized) {
-        if (nativeMatch(probe, candidate.template) === true) {
+        const hit = nativeMatch(probe, candidate.template);
+        if (hit === true) {
           matchedId = candidate.id;
           break;
         }
       }
+      // Same-finger capture vs enroll should match via SDK. If nothing hits,
+      // fall through to a clear failure (do not use Hamming on real templates).
     } else if (useMockDriver()) {
       method = 'mock';
       const threshold = matchThreshold();

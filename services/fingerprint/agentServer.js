@@ -97,16 +97,19 @@ app.post('/match', async (req, res) => {
   try {
     const probe = req.body?.probe || req.body?.template;
     const candidates = req.body?.candidates || [];
+    console.log(`[match] probe bytes≈${String(probe || '').length} candidates=${candidates.length}`);
     const result = await device.matchProbe({
       probeBase64: probe,
       candidates,
     });
+    console.log(`[match] ok user=${result.user_id} method=${result.method}`);
     res.json({
       success: true,
       message: 'Fingerprint matched',
       data: result,
     });
   } catch (err) {
+    console.log(`[match] failed: ${err.message}`);
     sendError(res, err);
   }
 });
