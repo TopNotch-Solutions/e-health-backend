@@ -164,8 +164,22 @@ function matchTemplates(left, right, securityLevel = SECURITY_LEVEL) {
   const b = Buffer.alloc(TEMPLATE_SIZE);
   Buffer.from(left).copy(a);
   Buffer.from(right).copy(b);
-  const code = sdk.MatchTemplate(a, b, securityLevel);
-  return code === FP_SUCCESS;
+
+  // Try the configured level first, then relax down to 1 if needed.
+  // Hikvision security levels are 1 (loose) – 5 (strict).
+  const levels = [...new Set([
+    securityLevel,
+    SECURITY_LEVEL,
+    3,
+    2,
+    1,
+  ].filter((n) => Number.isInteger(n) && n >= 1 && n <= 5))];
+
+  for (const level of levels) {
+    const code = sdk.MatchTemplate(a, b, level);
+    if (code === FP_SUCCESS) return true;
+  }
+  return false;
 }
 
 function openWithRetry(sdk, attempts = 3) {

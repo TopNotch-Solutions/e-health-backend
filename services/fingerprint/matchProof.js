@@ -45,7 +45,9 @@ function verifyMatchProof({ userId, templateBase64, matchToken, timestamp }) {
   const a = Buffer.from(String(matchToken));
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    const err = new Error('Fingerprint was not recognised');
+    const err = new Error(
+      'Fingerprint match proof was rejected. Ensure FINGERPRINT_MATCH_SECRET (or JWT_SECRET) is identical on the fingerprint agent and the API server.'
+    );
     err.statusCode = 401;
     throw err;
   }
