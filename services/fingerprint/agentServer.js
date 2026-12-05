@@ -1,0 +1,109 @@
+'use strict';
+
+require('dotenv').config();
+
+const express = require('express');
+const cors = require('cors');
+const device = require('./device');
+const { AGENT_PORT, DEVICE_MODEL } = require('./constants');
+
+const PORT = AGENT_PORT;
+const app = express();
+
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  next();
+});
+
+app.use(cors({
+  origin: true,
+  credentials: false,
+}));
+
+app.options('*', (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.sendStatus(204);
+});
+
+app.use(express.json({ limit: '200kb' }));
+
+function sendError(res, err) {
+  const status = err.statusCode || 400;
+  return res.status(status).json({
+    success: false,
+    message: err.message || 'Fingerprint agent error',
+  });
+}
+
+app.get('/status', async (req, res) => {
+  try {
+    const status = await device.getStatusDetailed();
+    res.json({
+      success: true,
+      data: {
+        agent: true,
+        model: DEVICE_MODEL,
+        ...status,
+      },
+    });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/capture', async (req, res) => {
+  try {
+    const result = await device.capture({ mockKey: req.body?.mock_key });
+    res.json({
+      success: true,
+      message: 'Fingerprint captured',
+      data: {
+        template: result.template_base64,
+        quality: result.quality,
+        model: result.model,
+        device: result.device,
+        driver: result.driver,
+      },
+    });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/enroll', async (req, res) => {
+  try {
+    const result = await device.enroll({ mockKey: req.body?.mock_key });
+    res.json({
+      success: true,
+      message: 'Fingerprint enrolled from scanner',
+      data: {
+        template: result.template_base64,
+        quality: result.quality,
+        model: result.model,
+        device: result.device,
+        driver: result.driver,
+        collectTimes: result.collectTimes,
+      },
+    });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+if (require.main === module) {
+  app.listen(PORT, '127.0.0.1', async () => {
+    console.log(`Fingerprint agent listening on http://127.0.0.1:${PORT}`);
+    console.log(`Device: ${DEVICE_MODEL}`);
+    const status = await device.getStatusDetailed();
+    console.log(JSON.stringify(status, null, 2));
+    if (!status.available) {
+      console.log('\nTroubleshooting:');
+      (status.usb?.hints || [status.error]).forEach((hint) => console.log(`- ${hint}`));
+    }
+  });
+}
+
+module.exports = app;

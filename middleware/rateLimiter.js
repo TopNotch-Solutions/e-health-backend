@@ -22,4 +22,12 @@ const selfRegistrationOtpLimiter = rateLimit({
   message: { success: false, message: 'Too many OTP requests. Please wait a moment and try again.' },
 });
 
-module.exports = { authLimiter, selfRegistrationLimiter, selfRegistrationOtpLimiter };
+const fingerprintLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many fingerprint attempts, try again later' },
+});
+
+module.exports = { authLimiter, fingerprintLimiter, selfRegistrationLimiter, selfRegistrationOtpLimiter };

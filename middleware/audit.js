@@ -56,6 +56,8 @@ function sanitizeBody(body) {
   delete sanitized.password;
   delete sanitized.password_hash;
   delete sanitized.token;
+  delete sanitized.fingerprint_template;
+  delete sanitized.template;
   return sanitized;
 }
 

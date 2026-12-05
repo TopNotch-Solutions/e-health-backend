@@ -12,6 +12,9 @@ module.exports = (sequelize, DataTypes) => {
     phone: { type: DataTypes.STRING(20) },
     is_active: { type: DataTypes.BOOLEAN, defaultValue: true },
     last_login: { type: DataTypes.DATE },
+    fingerprint_template: { type: DataTypes.TEXT, allowNull: true },
+    fingerprint_enrolled_at: { type: DataTypes.DATE, allowNull: true },
+    fingerprint_quality: { type: DataTypes.INTEGER, allowNull: true },
     created_by: { type: DataTypes.CHAR(36), allowNull: true },
   }, {
     tableName: 'users',

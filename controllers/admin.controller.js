@@ -18,6 +18,8 @@ const {
 const { resolveNationalAdminFacility, NATIONAL_ADMIN_FACILITY_NAME } = require('../utils/nationalAdmin');
 const { validateNamibiaMobile } = require('../utils/namibiaPhone');
 const { generateStrongPassword } = require('../utils/passwordGenerator');
+const { USER_SECRET_FIELDS, stripUserSecrets } = require('../utils/userPrivacy');
+const fingerprintService = require('../services/fingerprintService');
 const { sendConnectSms } = require('../utils/connectSMS');
 const { ensureRolesSynced } = require('../services/roleSyncService');
 const { seedDepartmentCosts } = require('../services/billingFeeService');
@@ -90,8 +92,7 @@ function formatAdminUserName(user) {
 }
 
 function serializeUserRow(row) {
-  const plain = row.get ? row.get({ plain: true }) : { ...row };
-  delete plain.password_hash;
+  const plain = stripUserSecrets(row);
   const openAssignment = (plain.facilityAssignments || []).find((a) => !a.ended_at)
     || plain.facilityAssignments?.[0];
   const isSa = plain.role?.name === 'system_admin';
@@ -733,7 +734,7 @@ exports.getUsers = async (req, res) => {
     const { rows, count } = await User.findAndCountAll({
       where,
       include: userListIncludes,
-      attributes: { exclude: ['password_hash'] },
+      attributes: { exclude: USER_SECRET_FIELDS },
       limit: parseInt(limit, 10),
       offset: parseInt(offset, 10),
       order: [['last_name', 'ASC'], ['first_name', 'ASC']],
@@ -750,6 +751,7 @@ exports.createUser = async (req, res) => {
   try {
     const {
       first_name, last_name, email, role_id, employee_id, phone, facility_id,
+      fingerprint_template, fingerprint_quality,
     } = req.body;
     if (!first_name || !last_name || !email || !role_id) {
       return error(res, 'first_name, last_name, email, and role_id are required', 400);
@@ -820,6 +822,13 @@ exports.createUser = async (req, res) => {
         transaction,
       });
 
+      if (fingerprint_template) {
+        await fingerprintService.enrollUser(createdUser, fingerprint_template, {
+          transaction,
+          quality: fingerprint_quality,
+        });
+      }
+
       return createdUser;
     });
 
@@ -845,14 +854,14 @@ exports.createUser = async (req, res) => {
     }
 
     const result = await User.findByPk(user.id, {
-      attributes: { exclude: ['password_hash'] },
+      attributes: { exclude: USER_SECRET_FIELDS },
       include: [
         { model: Role, as: 'role', attributes: ['id', 'name', 'display_name'] },
         { model: Facility, as: 'facility', attributes: ['id', 'name', 'type'] },
       ],
     });
 
-    const payload = result.toJSON();
+    const payload = stripUserSecrets(result);
     payload.sms_sent = smsSent;
     payload.phone = normalizedPhone;
     // Only return the password when SMS did not go out, so an admin can still hand it over.
@@ -926,7 +935,7 @@ exports.createSystemAdmin = async (req, res) => {
     });
 
     const result = await User.findByPk(user.id, {
-      attributes: { exclude: ['password_hash'] },
+      attributes: { exclude: USER_SECRET_FIELDS },
       include: userListIncludes,
     });
 
@@ -1002,12 +1011,56 @@ exports.updateUser = async (req, res) => {
     }
 
     await user.update(updates);
-    const result = user.toJSON();
-    delete result.password_hash;
-
-    return success(res, result, 'User updated');
+    return success(res, stripUserSecrets(user), 'User updated');
   } catch (err) {
     return error(res, 'Failed to update user', 500);
+  }
+};
+
+exports.enrollUserFingerprint = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.params.id, {
+      include: [{ model: Role, as: 'role', attributes: ['name'] }],
+    });
+    if (!user) return error(res, 'User not found', 404);
+
+    if (!isSystemAdmin(req) && user.facility_id !== req.user.facility_id) {
+      return error(res, 'Access denied', 403);
+    }
+
+    const template = req.body?.fingerprint_template || req.body?.template;
+    if (!template) {
+      return error(res, 'Fingerprint template is required', 400);
+    }
+
+    const enrolled = await fingerprintService.enrollUser(user, template, {
+      quality: req.body?.fingerprint_quality,
+    });
+
+    return success(res, {
+      id: user.id,
+      ...enrolled,
+    }, 'Fingerprint enrolled');
+  } catch (err) {
+    if (err.statusCode) return error(res, err.message, err.statusCode);
+    console.error('Enroll fingerprint error:', err);
+    return error(res, 'Failed to enroll fingerprint', 500);
+  }
+};
+
+exports.clearUserFingerprint = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.params.id);
+    if (!user) return error(res, 'User not found', 404);
+
+    if (!isSystemAdmin(req) && user.facility_id !== req.user.facility_id) {
+      return error(res, 'Access denied', 403);
+    }
+
+    await fingerprintService.clearUserFingerprint(user);
+    return success(res, { id: user.id, fingerprint_enrolled: false }, 'Fingerprint removed');
+  } catch (err) {
+    return error(res, 'Failed to remove fingerprint', 500);
   }
 };
 
@@ -1100,14 +1153,14 @@ exports.transferEmployee = async (req, res) => {
     });
 
     const result = await User.findByPk(user.id, {
-      attributes: { exclude: ['password_hash'] },
+      attributes: { exclude: USER_SECRET_FIELDS },
       include: [
         { model: Role, as: 'role', attributes: ['id', 'name', 'display_name'] },
         { model: Facility, as: 'facility', attributes: ['id', 'name', 'type'] },
       ],
     });
 
-    return success(res, result, 'Employee transferred successfully');
+    return success(res, stripUserSecrets(result), 'Employee transferred successfully');
   } catch (err) {
     console.error('transferEmployee error:', err);
     return error(res, 'Failed to transfer employee', 500);

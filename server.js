@@ -68,6 +68,7 @@ app.use('/api', limiter);
 
 // Routes
 app.use('/api/v1/auth', require('./routes/auth.routes'));
+app.use('/api/v1/fingerprint', require('./routes/fingerprint.routes'));
 app.use('/api/v1/self-registration', require('./routes/selfRegistration.routes'));
 app.use('/api/v1/patients', require('./routes/patient.routes'));
 app.use('/api/v1/front-office', require('./routes/frontOffice.routes'));

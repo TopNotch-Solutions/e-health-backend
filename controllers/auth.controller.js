@@ -3,6 +3,22 @@ const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
 const { User, Role, RefreshToken, AuditLog, Facility } = require('../models');
 const { success, error } = require('../utils/response');
+const fingerprintService = require('../services/fingerprintService');
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    first_name: user.first_name,
+    last_name: user.last_name,
+    email: user.email,
+    role: user.role.name,
+    role_display: user.role.display_name,
+    facility_id: user.facility_id,
+    facility_name: user.facility?.name || null,
+    facility_type: user.facility?.type || null,
+    fingerprint_enrolled: Boolean(user.fingerprint_enrolled_at),
+  };
+}
 
 const generateTokens = (user) => {
   const accessToken = jwt.sign(
@@ -53,43 +69,66 @@ exports.login = async (req, res) => {
       );
     }
 
-    const tokens = generateTokens(user);
-
-    // Store refresh token
-    await RefreshToken.create({
-      id: uuidv4(),
-      user_id: user.id,
-      token: tokens.refreshToken,
-      expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    });
-
-    // Update last login
-    await user.update({ last_login: new Date() });
-
-    // Audit log
-    await AuditLog.create({
-      user_id: user.id,
-      action: 'login',
-      resource: 'auth',
-      ip_address: req.ip,
-    });
-
-    return success(res, {
-      user: {
-        id: user.id,
-        first_name: user.first_name,
-        last_name: user.last_name,
-        email: user.email,
-        role: user.role.name,
-        role_display: user.role.display_name,
-        facility_id: user.facility_id,
-        facility_name: user.facility?.name || null,
-        facility_type: user.facility?.type || null,
-      },
-      ...tokens,
-    }, 'Login successful');
+    return issueLogin(req, res, user, 'login');
   } catch (err) {
     console.error('Login error:', err);
+    return error(res, 'Server error', 500);
+  }
+};
+
+async function issueLogin(req, res, user, action) {
+  const tokens = generateTokens(user);
+
+  await RefreshToken.create({
+    id: uuidv4(),
+    user_id: user.id,
+    token: tokens.refreshToken,
+    expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  });
+
+  await user.update({ last_login: new Date() });
+
+  await AuditLog.create({
+    user_id: user.id,
+    action,
+    resource: 'auth',
+    ip_address: req.ip,
+  });
+
+  return success(res, {
+    user: publicUser(user),
+    ...tokens,
+  }, 'Login successful');
+}
+
+exports.loginFingerprint = async (req, res) => {
+  try {
+    const template = req.body?.template;
+    if (!template) {
+      return error(res, 'Fingerprint template is required', 400);
+    }
+
+    const matched = await fingerprintService.findMatchingUser(template);
+    if (!matched?.user) {
+      return error(res, 'Fingerprint was not recognised', 401);
+    }
+
+    const user = matched.user;
+    if (!user.is_active) {
+      return error(
+        res,
+        'Your account has been deactivated. Contact your system administrator.',
+        403
+      );
+    }
+    if (!user.role) {
+      return error(res, 'Fingerprint was not recognised', 401);
+    }
+
+    return issueLogin(req, res, user, 'login_fingerprint');
+  } catch (err) {
+    if (err.statusCode) return error(res, err.message, err.statusCode);
+    console.error('Fingerprint login error:', err);
     return error(res, 'Server error', 500);
   }
 };
@@ -174,5 +213,6 @@ exports.me = async (req, res) => {
     role: user.role.name,
     role_display: user.role.display_name,
     facility_id: user.facility_id,
+    fingerprint_enrolled: Boolean(user.fingerprint_enrolled_at),
   });
 };
