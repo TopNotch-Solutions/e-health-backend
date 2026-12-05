@@ -1,5 +1,5 @@
 const { v4: uuidv4 } = require('uuid');
-const { FacilityBillingFee, FacilityBillingFeeChange, Facility, User } = require('../models');
+const { FacilityBillingFee, FacilityBillingFeeChange, Facility, FacilityDepartment, User } = require('../models');
 const { resolveNationalAdminFacility } = require('../utils/nationalAdmin');
 const {
   FEE_KEYS,
@@ -10,6 +10,11 @@ const {
   feeKeysForNationalScope,
   feeKeysForFacilityOverrides,
 } = require('../constants/billingFees');
+const {
+  feeKeyForDepartmentKey,
+  normalizeDepartmentCost,
+  costMapFromBody,
+} = require('../config/departmentCosts');
 
 let nationalFacilityIdCache = null;
 
@@ -106,11 +111,71 @@ async function getNationalFees(scope) {
   };
 }
 
+async function feeKeysForFacility(facility) {
+  const base = feeKeysForFacilityOverrides(facility.type);
+  const rows = await FacilityDepartment.findAll({
+    where: { facility_id: facility.id, is_active: true },
+    attributes: ['department_key'],
+  });
+  const departmentKeys = rows.map((row) => feeKeyForDepartmentKey(facility.type, row.department_key));
+  return [...new Set([...base, ...departmentKeys])];
+}
+
+async function seedDepartmentCosts({
+  facilityId,
+  facilityType,
+  departmentKeys,
+  costsByKey,
+  userId,
+  reason,
+  transaction,
+}) {
+  const requested = costMapFromBody(costsByKey);
+  const grouped = new Map();
+  for (const departmentKey of departmentKeys) {
+    const feeKey = feeKeyForDepartmentKey(facilityType, departmentKey);
+    if (feeKey.length > 50) {
+      const err = new Error(`Departmental cost key is too long for ${departmentKey}`);
+      err.statusCode = 400;
+      throw err;
+    }
+    const explicit = Object.prototype.hasOwnProperty.call(requested, departmentKey);
+    const amount = explicit ? normalizeDepartmentCost(requested[departmentKey]) : 0;
+    const previous = grouped.get(feeKey);
+    if (!previous) {
+      grouped.set(feeKey, { amount, explicit });
+    } else if (explicit) {
+      grouped.set(feeKey, {
+        amount: previous.explicit ? Math.max(previous.amount, amount) : amount,
+        explicit: true,
+      });
+    }
+  }
+
+  for (const [feeKey, entry] of grouped) {
+    const existing = await getStoredAmount(facilityId, feeKey, transaction);
+    if (!entry.explicit && existing != null) continue;
+    const nextAmount = entry.explicit ? entry.amount : 0;
+    if (existing != null && Math.abs(existing - nextAmount) < 0.005) continue;
+
+    await upsertFee(facilityId, feeKey, nextAmount, userId, transaction);
+    await recordFeeChange({
+      facilityId,
+      feeKey,
+      previousAmount: existing,
+      newAmount: nextAmount,
+      userId,
+      reason: reason || 'Departmental cost set when the facility was created',
+      transaction,
+    });
+  }
+}
+
 async function getFeesForFacility(facilityId) {
   const facility = await Facility.findByPk(facilityId, { attributes: ['id', 'type', 'name'] });
   if (!facility) return null;
 
-  const feeKeys = feeKeysForFacilityOverrides(facility.type);
+  const feeKeys = await feeKeysForFacility(facility);
   const fees = await buildFeeRowsForKeys(facility.id, feeKeys);
 
   return {
@@ -259,13 +324,15 @@ async function updateFacilityFeeWithHistory({ facilityId, feeKey, amount, userId
     throw err;
   }
 
+  const allowedKeys = await feeKeysForFacility(facility);
+
   if (useNationalDefault) {
     return updateStoredFeeWithHistory({
       facilityId,
       feeKey,
       userId,
       reason,
-      allowedKeys: feeKeysForFacilityOverrides(facility.type),
+      allowedKeys,
       clearOverride: true,
     });
   }
@@ -276,7 +343,7 @@ async function updateFacilityFeeWithHistory({ facilityId, feeKey, amount, userId
     amount,
     userId,
     reason,
-    allowedKeys: feeKeysForFacilityOverrides(facility.type),
+    allowedKeys,
   });
 }
 
@@ -326,6 +393,7 @@ module.exports = {
   getAllFees,
   getNationalFees,
   getFeesForFacility,
+  seedDepartmentCosts,
   upsertFee,
   updateNationalFeeWithHistory,
   updateFacilityFeeWithHistory,

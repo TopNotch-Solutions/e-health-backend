@@ -19,7 +19,8 @@ const {
   sequelize,
 } = require('../models');
 const { getFeeAmount, getSonarBillingIntervalMinutes, FEE_KEYS } = require('./billingFeeService');
-const { isBillableHospitalDepartment, departmentVisitLabel, departmentVisitFeeKey } = require('../config/billingDepartmentFees');
+const { departmentVisitFeeKey } = require('../config/billingDepartmentFees');
+const { routingLabel } = require('../config/clinicQueueDepartments');
 const { findInventoryForMedication } = require('./pharmacyStockStatus');
 const { isClinicFacility } = require('../config/clinicRoles');
 
@@ -139,8 +140,7 @@ async function chargeAdmissionFee(visitId, facilityId, transaction) {
 }
 
 async function chargeDepartmentVisit(visitId, department, facilityId, queueEntryId, transaction) {
-  if (await usesClinicFlatBilling(facilityId, transaction)) return null;
-  if (!isBillableHospitalDepartment(department)) return null;
+  if (!department || department === 'billing') return null;
 
   const feeKey = departmentVisitFeeKey(department);
   const amount = await getFeeAmount(facilityId, feeKey, transaction);
@@ -150,7 +150,7 @@ async function chargeDepartmentVisit(visitId, department, facilityId, queueEntry
     visitId,
     facilityId,
     category: 'department_visit',
-    description: `${departmentVisitLabel(department)} visit`,
+    description: `${routingLabel(department)} visit`,
     amount,
     referenceId: queueEntryId,
     transaction,

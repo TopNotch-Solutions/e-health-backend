@@ -2,8 +2,8 @@ const {
   HOSPITAL_DEPARTMENT_VISIT_FEES,
   departmentVisitFeeKey,
   parseDepartmentVisitFeeKey,
-  departmentVisitLabel,
 } = require('../config/billingDepartmentFees');
+const { routingLabel } = require('../config/clinicQueueDepartments');
 
 const FEE_KEYS = {
   ADMISSION: 'admission_fee',
@@ -101,7 +101,7 @@ const HOSPITAL_FACILITY_OVERRIDE_KEYS = [
 function feeLabel(feeKey) {
   if (FEE_LABELS[feeKey]) return FEE_LABELS[feeKey];
   const slug = parseDepartmentVisitFeeKey(feeKey);
-  if (slug) return `${departmentVisitLabel(slug)} visit (NAD)`;
+  if (slug) return `${routingLabel(slug)} visit (NAD)`;
   return feeKey;
 }
 

@@ -10,6 +10,7 @@ const {
   Facility,
   FacilityDepartment,
   FacilityDepartmentChange,
+  FacilityBillingFee,
   sequelize,
 } = require('../models');
 const {
@@ -39,6 +40,9 @@ const {
   buildHospitalFrontOfficeRouting,
 } = require('../config/hospitalFacilityDepartments');
 const { isClinicFacility, isHospitalFacility } = require('../config/clinicRoles');
+const { feeKeyForDepartmentKey } = require('../config/departmentCosts');
+const { DEFAULT_FEE_AMOUNTS } = require('../constants/billingFees');
+const { seedDepartmentCosts, getNationalFacilityId } = require('./billingFeeService');
 
 function departmentDefsForFacility(facility) {
   return isHospitalFacility(facility) ? HOSPITAL_DEPARTMENT_DEFINITIONS : CLINIC_DEPARTMENT_DEFINITIONS;
@@ -287,15 +291,45 @@ async function getFacilityDepartmentsSummary(facilityId) {
   );
 
   const byKey = departmentByKeyForFacility(facility);
+  const feeKeyByDepartment = {};
+  for (const row of deptRows) {
+    feeKeyByDepartment[row.department_key] = feeKeyForDepartmentKey(facility.type, row.department_key);
+  }
+  const distinctFeeKeys = [...new Set(Object.values(feeKeyByDepartment))];
+  const nationalId = distinctFeeKeys.length ? await getNationalFacilityId() : null;
+  const feeFacilityIds = nationalId && nationalId !== facilityId
+    ? [facilityId, nationalId]
+    : [facilityId];
+  const feeRows = distinctFeeKeys.length
+    ? await FacilityBillingFee.findAll({
+      where: { facility_id: feeFacilityIds, fee_key: distinctFeeKeys },
+    })
+    : [];
+  const amountByFeeKey = {};
+  const nationalByFeeKey = {};
+  for (const fee of feeRows) {
+    const amount = parseFloat(fee.amount);
+    if (fee.facility_id === facilityId) amountByFeeKey[fee.fee_key] = amount;
+    if (nationalId && fee.facility_id === nationalId) nationalByFeeKey[fee.fee_key] = amount;
+  }
+
   const departments = deptRows.map((row) => {
     const def = byKey[row.department_key];
     const roleId = roleIdByName[row.department_key];
+    const feeKey = feeKeyByDepartment[row.department_key];
+    const stored = amountByFeeKey[feeKey];
+    const national = nationalByFeeKey[feeKey];
+    const fallback = national != null ? national : (DEFAULT_FEE_AMOUNTS[feeKey] ?? 0);
+    const privatePatientCost = stored != null && !Number.isNaN(stored) ? stored : fallback;
     return {
       id: row.id,
       department_key: row.department_key,
       label: def?.label || labelForDepartmentKey(row.department_key, facility),
       employee_count: roleId ? (countByRoleId[roleId] || 0) : 0,
       activity_mode: def?.activity_mode || 'queue',
+      queue_department: def?.queue_department || null,
+      fee_key: feeKey,
+      private_patient_cost: Number.isNaN(privatePatientCost) ? 0 : privatePatientCost,
       is_foundation: isFoundationDepartmentForFacility(row.department_key, facility),
     };
   });
@@ -433,7 +467,7 @@ async function addSingleDepartmentInTransaction({
   });
 }
 
-async function addDepartments(facilityId, departmentKeys, reason, changedBy) {
+async function addDepartments(facilityId, departmentKeys, reason, changedBy, departmentCosts) {
   if (!Array.isArray(departmentKeys) || !departmentKeys.length) {
     const err = new Error('Select at least one department');
     err.statusCode = 400;
@@ -477,6 +511,15 @@ async function addDepartments(facilityId, departmentKeys, reason, changedBy) {
         transaction: t,
       });
     }
+    await seedDepartmentCosts({
+      facilityId,
+      facilityType: facility.type,
+      departmentKeys: sortedKeys,
+      costsByKey: departmentCosts,
+      userId: changedBy,
+      reason: 'Departmental cost set when the department was added',
+      transaction: t,
+    });
     await t.commit();
     return getFacilityDepartmentsSummary(facilityId);
   } catch (err) {
@@ -485,8 +528,8 @@ async function addDepartments(facilityId, departmentKeys, reason, changedBy) {
   }
 }
 
-async function addDepartment(facilityId, departmentKey, reason, changedBy) {
-  return addDepartments(facilityId, [departmentKey], reason, changedBy);
+async function addDepartment(facilityId, departmentKey, reason, changedBy, departmentCosts) {
+  return addDepartments(facilityId, [departmentKey], reason, changedBy, departmentCosts);
 }
 
 async function removeDepartments(facilityId, departmentKeys, reason, changedBy) {

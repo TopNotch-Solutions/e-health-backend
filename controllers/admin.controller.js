@@ -20,6 +20,7 @@ const { validateNamibiaMobile } = require('../utils/namibiaPhone');
 const { generateStrongPassword } = require('../utils/passwordGenerator');
 const { sendConnectSms } = require('../utils/connectSMS');
 const { ensureRolesSynced } = require('../services/roleSyncService');
+const { seedDepartmentCosts } = require('../services/billingFeeService');
 const {
   CLINIC_DEPARTMENT_DEFINITIONS,
   FOUNDATION_CLINIC_DEPARTMENT_KEYS,
@@ -478,6 +479,7 @@ exports.createFacility = async (req, res) => {
     }, { transaction: t });
 
     let seededDepartments = [];
+    let seededKeys = [];
     if (type === 'clinic') {
       const template = clinic_template || 'full';
       const keys = resolveTemplateKeys(template, departments);
@@ -494,6 +496,7 @@ exports.createFacility = async (req, res) => {
         return error(res, 'A reason is required when removing optional clinic departments', 400);
       }
       seededDepartments = await seedDepartmentsForFacility(facility.id, keys, t);
+      seededKeys = keys;
       if (template === 'custom' && template_reason?.trim()) {
         const { FacilityDepartmentChange } = require('../models');
         for (const key of keys) {
@@ -523,6 +526,7 @@ exports.createFacility = async (req, res) => {
         return error(res, 'A reason is required when removing optional hospital departments', 400);
       }
       seededDepartments = await seedDepartmentsForFacility(facility.id, keys, t);
+      seededKeys = keys;
       if (template === 'custom' && template_reason?.trim()) {
         const { FacilityDepartmentChange } = require('../models');
         for (const key of keys) {
@@ -536,6 +540,18 @@ exports.createFacility = async (req, res) => {
           }, { transaction: t });
         }
       }
+    }
+
+    if (seededKeys.length) {
+      await seedDepartmentCosts({
+        facilityId: facility.id,
+        facilityType: type,
+        departmentKeys: seededKeys,
+        costsByKey: req.body.department_costs,
+        userId: req.user.id,
+        reason: 'Departmental cost set when the facility was created',
+        transaction: t,
+      });
     }
 
     await t.commit();
@@ -563,6 +579,7 @@ exports.getHospitalDepartmentCatalog = async (req, res) => {
       is_foundation: isFoundationHospitalDepartment(d.key),
       requires_department: getHospitalRequiredDepartment(d.key),
       removal_cascades_to: getHospitalCascadeRemovals(d.key),
+      queue_department: d.queue_department || null,
       front_office_routable: Boolean(d.front_office_route),
     })),
   });
@@ -579,6 +596,7 @@ exports.getClinicDepartmentCatalog = async (req, res) => {
       is_foundation: isFoundationDepartment(d.key),
       requires_department: getRequiredDepartment(d.key),
       removal_cascades_to: getCascadeRemovals(d.key),
+      queue_department: d.queue_department || null,
     })),
   });
 };
@@ -596,7 +614,7 @@ exports.getFacilityDepartments = async (req, res) => {
 
 exports.addFacilityDepartment = async (req, res) => {
   try {
-    const { department_key, department_keys, reason } = req.body || {};
+    const { department_key, department_keys, department_costs, reason } = req.body || {};
     const keys = Array.isArray(department_keys) && department_keys.length
       ? department_keys
       : department_key
@@ -609,7 +627,8 @@ exports.addFacilityDepartment = async (req, res) => {
       req.params.id,
       keys,
       reason,
-      req.user.id
+      req.user.id,
+      department_costs
     );
     const message = keys.length === 1
       ? 'Department added'
