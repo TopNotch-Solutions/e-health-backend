@@ -28,7 +28,7 @@ app.options('*', (req, res) => {
   res.sendStatus(204);
 });
 
-app.use(express.json({ limit: '200kb' }));
+app.use(express.json({ limit: '2mb' }));
 
 function sendError(res, err) {
   const status = err.statusCode || 400;
@@ -87,6 +87,24 @@ app.post('/enroll', async (req, res) => {
         driver: result.driver,
         collectTimes: result.collectTimes,
       },
+    });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/match', async (req, res) => {
+  try {
+    const probe = req.body?.probe || req.body?.template;
+    const candidates = req.body?.candidates || [];
+    const result = await device.matchProbe({
+      probeBase64: probe,
+      candidates,
+    });
+    res.json({
+      success: true,
+      message: 'Fingerprint matched',
+      data: result,
     });
   } catch (err) {
     sendError(res, err);

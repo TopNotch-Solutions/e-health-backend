@@ -1,6 +1,7 @@
 'use strict';
 
-const { mockTemplateFromKey, capture, getStatus } = require('./device');
+const { toBase64 } = require('./templateCrypto');
+const { mockTemplateFromKey, capture, getStatus, matchProbe } = require('./device');
 
 describe('fingerprint device mock driver', () => {
   test('produces a stable 512-byte template for the same finger key', () => {
@@ -22,5 +23,19 @@ describe('fingerprint device mock driver', () => {
     const status = getStatus();
     expect(status.available).toBe(true);
     expect(status.mock).toBe(true);
+  });
+
+  test('matchProbe returns a signed proof for the matching candidate', async () => {
+    const probe = toBase64(mockTemplateFromKey('nurse-right-index'));
+    const result = await matchProbe({
+      probeBase64: probe,
+      candidates: [
+        { id: 'u-miss', template: toBase64(mockTemplateFromKey('other-finger')) },
+        { id: 'u-hit', template: probe },
+      ],
+    });
+    expect(result.user_id).toBe('u-hit');
+    expect(result.match_token).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.timestamp).toBeGreaterThan(0);
   });
 });

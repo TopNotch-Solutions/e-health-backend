@@ -12,6 +12,8 @@ jest.mock('../models', () => ({
 
 jest.mock('../services/fingerprintService', () => ({
   findMatchingUser: jest.fn(),
+  findUserByAgentMatch: jest.fn(),
+  listLoginCandidates: jest.fn(),
 }));
 
 const { RefreshToken, AuditLog } = require('../models');
@@ -87,5 +89,45 @@ describe('fingerprint login', () => {
     const res = mockRes();
     await authController.loginFingerprint(req, res);
     expect(res.statusCode).toBe(400);
+  });
+
+  test('accepts a local-agent match proof', async () => {
+    fingerprintService.findUserByAgentMatch.mockResolvedValue({ user: staff, method: 'agent_sdk' });
+    const req = {
+      body: {
+        template: 'dGVzdA==',
+        user_id: 'user-1',
+        match_token: 'abc',
+        timestamp: Date.now(),
+      },
+      ip: '127.0.0.1',
+    };
+    const res = mockRes();
+
+    await authController.loginFingerprint(req, res);
+
+    expect(fingerprintService.findUserByAgentMatch).toHaveBeenCalledWith({
+      template: 'dGVzdA==',
+      userId: 'user-1',
+      matchToken: 'abc',
+      timestamp: expect.any(Number),
+    });
+    expect(fingerprintService.findMatchingUser).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.accessToken).toBeTruthy();
+  });
+
+  test('lists encrypted fingerprint candidates for the agent', async () => {
+    fingerprintService.listLoginCandidates.mockResolvedValue([
+      { id: 'user-1', template: 'AAA=' },
+    ]);
+    const req = {};
+    const res = mockRes();
+
+    await authController.fingerprintCandidates(req, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.count).toBe(1);
+    expect(res.body.data.candidates[0].id).toBe('user-1');
   });
 });

@@ -3,6 +3,7 @@
 jest.mock('../models', () => ({
   User: {
     unscoped: jest.fn(),
+    findByPk: jest.fn(),
   },
   Role: {},
   Facility: {},
@@ -11,6 +12,7 @@ jest.mock('../models', () => ({
 const { User } = require('../models');
 const { encryptTemplate, toBase64 } = require('./fingerprint/templateCrypto');
 const { mockTemplateFromKey } = require('./fingerprint/device');
+const { signMatch } = require('./fingerprint/matchProof');
 const fingerprintService = require('./fingerprintService');
 
 function fakeUser(id, key, extras = {}) {
@@ -93,5 +95,33 @@ describe('fingerprintService', () => {
       }),
       expect.anything()
     );
+  });
+
+  test('listLoginCandidates returns decrypted templates for the agent', async () => {
+    const wilhelm = fakeUser('u-1', 'wilhelm-right-index');
+    User.unscoped.mockReturnValue({
+      findAll: jest.fn().mockResolvedValue([wilhelm]),
+    });
+    const candidates = await fingerprintService.listLoginCandidates();
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].id).toBe('u-1');
+    expect(candidates[0].template).toBe(toBase64(mockTemplateFromKey('wilhelm-right-index')));
+  });
+
+  test('findUserByAgentMatch accepts a valid HMAC proof', async () => {
+    const template = toBase64(mockTemplateFromKey('wilhelm-right-index'));
+    const user = fakeUser('u-1', 'wilhelm-right-index');
+    User.findByPk.mockResolvedValue(user);
+    const proof = signMatch({ userId: 'u-1', templateBase64: template, timestamp: Date.now() });
+
+    const matched = await fingerprintService.findUserByAgentMatch({
+      template,
+      userId: 'u-1',
+      matchToken: proof.match_token,
+      timestamp: proof.timestamp,
+    });
+
+    expect(matched.user.id).toBe('u-1');
+    expect(matched.method).toBe('agent_sdk');
   });
 });

@@ -2,9 +2,10 @@
 
 const { Op } = require('sequelize');
 const { User, Role, Facility } = require('../models');
-const { decodeTemplate, encryptTemplate, decryptTemplate } = require('./fingerprint/templateCrypto');
+const { decodeTemplate, encryptTemplate, decryptTemplate, toBase64 } = require('./fingerprint/templateCrypto');
 const { findBestMatch, isMatch, matchThreshold } = require('./fingerprint/matcher');
 const { nativeMatch, nativeAvailable } = require('./fingerprint/device');
+const { verifyMatchProof } = require('./fingerprint/matchProof');
 const { MIN_QUALITY } = require('./fingerprint/constants');
 
 function httpError(message, statusCode) {
@@ -97,6 +98,21 @@ async function clearUserFingerprint(user, { transaction } = {}) {
   return { fingerprint_enrolled: false };
 }
 
+async function listLoginCandidates() {
+  const enrolled = await User.unscoped().findAll({
+    where: {
+      is_active: true,
+      fingerprint_template: { [Op.ne]: null },
+    },
+    attributes: ['id', 'fingerprint_template'],
+  });
+
+  return templatesOf(enrolled).map((record) => ({
+    id: record.id,
+    template: toBase64(record.template),
+  }));
+}
+
 async function findMatchingUser(templateBase64) {
   const probe = decodeTemplate(templateBase64);
   const enrolled = await User.unscoped().findAll({
@@ -111,6 +127,7 @@ async function findMatchingUser(templateBase64) {
   });
   const records = templatesOf(enrolled);
 
+  // Prefer Hikvision SDK when this process can load FPModule (Windows).
   if (nativeAvailable()) {
     const nativeHits = records.filter((record) => nativeMatch(probe, record.template));
     if (nativeHits.length === 1) {
@@ -122,16 +139,44 @@ async function findMatchingUser(templateBase64) {
         return { user: portable.user, score: portable.score, method: 'sdk' };
       }
     }
+    return null;
   }
 
-  const portable = findBestMatch(probe, records, matchThreshold());
-  if (!portable) return null;
-  return { user: portable.user, score: portable.score, method: 'portable' };
+  // Portable Hamming match is only reliable for mock templates, not real Hikvision ones.
+  if (process.env.FINGERPRINT_ALLOW_PORTABLE_MATCH === '1' || process.env.NODE_ENV === 'test') {
+    const portable = findBestMatch(probe, records, matchThreshold());
+    if (!portable) return null;
+    return { user: portable.user, score: portable.score, method: 'portable' };
+  }
+
+  return null;
+}
+
+async function findUserByAgentMatch({ template, userId, matchToken, timestamp }) {
+  verifyMatchProof({
+    userId,
+    templateBase64: template,
+    matchToken,
+    timestamp,
+  });
+
+  const user = await User.findByPk(userId, {
+    include: [
+      { model: Role, as: 'role' },
+      { model: Facility, as: 'facility', attributes: ['id', 'name', 'type'] },
+    ],
+  });
+  if (!user || !user.is_active || !user.fingerprint_template) {
+    return null;
+  }
+  return { user, method: 'agent_sdk' };
 }
 
 module.exports = {
   enrollUser,
   clearUserFingerprint,
   findMatchingUser,
+  listLoginCandidates,
+  findUserByAgentMatch,
   decodeTemplate,
 };

@@ -101,6 +101,19 @@ async function issueLogin(req, res, user, action) {
   }, 'Login successful');
 }
 
+exports.fingerprintCandidates = async (req, res) => {
+  try {
+    const candidates = await fingerprintService.listLoginCandidates();
+    return success(res, {
+      count: candidates.length,
+      candidates,
+    }, 'Fingerprint login candidates');
+  } catch (err) {
+    console.error('Fingerprint candidates error:', err);
+    return error(res, 'Failed to load fingerprint candidates', 500);
+  }
+};
+
 exports.loginFingerprint = async (req, res) => {
   try {
     const template = req.body?.template;
@@ -108,7 +121,21 @@ exports.loginFingerprint = async (req, res) => {
       return error(res, 'Fingerprint template is required', 400);
     }
 
-    const matched = await fingerprintService.findMatchingUser(template);
+    let matched = null;
+
+    // Preferred path: local Windows agent matched with FPModule_MatchTemplate
+    // and signed a short-lived proof (works with production Linux API).
+    if (req.body.user_id && req.body.match_token && req.body.timestamp) {
+      matched = await fingerprintService.findUserByAgentMatch({
+        template,
+        userId: req.body.user_id,
+        matchToken: req.body.match_token,
+        timestamp: req.body.timestamp,
+      });
+    } else {
+      matched = await fingerprintService.findMatchingUser(template);
+    }
+
     if (!matched?.user) {
       return error(res, 'Fingerprint was not recognised', 401);
     }

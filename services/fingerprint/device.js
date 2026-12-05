@@ -4,7 +4,9 @@ const crypto = require('crypto');
 const usbSdk = require('./usbSdk');
 const { diagnoseUsb } = require('./usbDiagnostics');
 const { TEMPLATE_SIZE, DEVICE_MODEL, MIN_QUALITY } = require('./constants');
-const { toBase64 } = require('./templateCrypto');
+const { decodeTemplate, toBase64 } = require('./templateCrypto');
+const { isMatch, matchThreshold } = require('./matcher');
+const { signMatch } = require('./matchProof');
 
 let lock = Promise.resolve();
 const MOCK_STORE = new Map();
@@ -97,6 +99,75 @@ function nativeMatch(left, right) {
   }
 }
 
+/**
+ * Compare a live probe against enrolled templates using the Hikvision SDK when
+ * available (required for real DS-K1F820-F templates). Falls back to the
+ * portable matcher only for mock/test drivers.
+ */
+async function matchProbe({ probeBase64, candidates = [] }) {
+  return withLock(async () => {
+    if (!Array.isArray(candidates) || candidates.length === 0) {
+      const err = new Error('No enrolled fingerprints are available to match');
+      err.statusCode = 400;
+      throw err;
+    }
+    const probe = decodeTemplate(probeBase64);
+    const normalized = candidates.map((c) => ({
+      id: c.id || c.user_id,
+      template: decodeTemplate(c.template),
+    })).filter((c) => c.id);
+
+    let matchedId = null;
+    let method = 'sdk';
+
+    if (nativeAvailable()) {
+      for (const candidate of normalized) {
+        if (nativeMatch(probe, candidate.template) === true) {
+          matchedId = candidate.id;
+          break;
+        }
+      }
+    } else if (useMockDriver()) {
+      method = 'mock';
+      const threshold = matchThreshold();
+      let best = null;
+      for (const candidate of normalized) {
+        if (!isMatch(probe, candidate.template, threshold)) continue;
+        const { matchScore } = require('./matcher');
+        const score = matchScore(probe, candidate.template);
+        if (!best || score > best.score) best = { id: candidate.id, score };
+      }
+      matchedId = best?.id || null;
+    } else {
+      const err = new Error(
+        'Hikvision FPModule_SDK.dll is required on this PC to match fingerprints. Start the agent where the DLL is installed.'
+      );
+      err.statusCode = 503;
+      throw err;
+    }
+
+    if (!matchedId) {
+      const err = new Error('Fingerprint was not recognised');
+      err.statusCode = 401;
+      throw err;
+    }
+
+    const timestamp = Date.now();
+    const proof = signMatch({
+      userId: matchedId,
+      templateBase64: probeBase64,
+      timestamp,
+    });
+
+    return {
+      matched: true,
+      user_id: matchedId,
+      method,
+      ...proof,
+    };
+  });
+}
+
 function getStatus() {
   if (useMockDriver()) {
     return {
@@ -129,6 +200,7 @@ async function getStatusDetailed() {
 module.exports = {
   enroll,
   capture,
+  matchProbe,
   nativeMatch,
   nativeAvailable,
   getStatus,
