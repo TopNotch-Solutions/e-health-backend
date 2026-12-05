@@ -890,7 +890,10 @@ exports.createSystemAdmin = async (req, res) => {
       return error(res, 'Only system administrators can create system admin accounts', 403);
     }
 
-    const { first_name, last_name, email, password, phone } = req.body;
+    const {
+      first_name, last_name, email, password, phone,
+      fingerprint_template, fingerprint_quality,
+    } = req.body;
     if (!first_name || !last_name || !email) {
       return error(res, 'first_name, last_name, and email are required', 400);
     }
@@ -931,6 +934,13 @@ exports.createSystemAdmin = async (req, res) => {
         transaction,
       });
 
+      if (fingerprint_template) {
+        await fingerprintService.enrollUser(createdUser, fingerprint_template, {
+          transaction,
+          quality: fingerprint_quality,
+        });
+      }
+
       return createdUser;
     });
 
@@ -944,6 +954,7 @@ exports.createSystemAdmin = async (req, res) => {
 
     return created(res, payload, 'System administrator created');
   } catch (err) {
+    if (err.statusCode) return error(res, err.message, err.statusCode);
     console.error('createSystemAdmin error:', err);
     return error(res, 'Failed to create system administrator', 500);
   }
